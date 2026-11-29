@@ -686,4 +686,4 @@ notes are excluded. The original local development branches retain that history.
   tool timing attribution. hpatch passes its companion through the executor's
   sandbox executable configuration.
 - The fork's `fast-release` profile and `macos-26` workflow remain in use.
-  The workspace version is `0.172.0-doca`.
+  The workspace version is `0.172.0-doca.1`.
