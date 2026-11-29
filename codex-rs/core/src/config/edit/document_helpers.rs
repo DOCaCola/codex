@@ -126,6 +126,10 @@ fn serialize_mcp_server_table(config: &McpServerConfig) -> anyhow::Result<TomlTa
     if config.channel {
         entry["channel"] = value(true);
     }
+    if !config.channel_active_turn_events.is_empty() {
+        entry["channel_active_turn_events"] =
+            array_from_iter(config.channel_active_turn_events.iter().cloned());
+    }
     if let Some(budget) = config.tool_input_schema_max_bytes {
         entry["tool_input_schema_max_bytes"] = value(i64::try_from(budget.get())?);
     }

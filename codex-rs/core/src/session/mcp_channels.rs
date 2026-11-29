@@ -47,7 +47,10 @@ impl McpChannelState {
         if self.closed {
             return false;
         }
-        if self.pending.len() == CHANNEL_QUEUE_CAPACITY {
+        // A backlog of idle-only notices must not prevent an opted-in event
+        // from waking the active turn. Never evict items in an idle dispatch batch.
+        let limit = CHANNEL_QUEUE_CAPACITY + usize::from(message.deliver_to_active_turn);
+        if self.pending.len() >= limit {
             warn!("MCP channel queue full; discarding incoming event");
             return false;
         }
@@ -85,10 +88,12 @@ impl Session {
     }
 
     /// Runs only in the submission loop, serialized with user input and interruption.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "deliver channel context atomically to a live regular turn"
+    )]
     pub(super) async fn dispatch_mcp_channels(self: &Arc<Self>) {
-        if self.active_turn.lock().await.is_some() {
-            return;
-        }
+        let active = self.active_turn.lock().await;
         let (count, context, instructions) = {
             let mut state = self.mcp_channel_state.lock().await;
             state.pending.retain(|message| {
@@ -99,6 +104,37 @@ impl Session {
                         .as_ref()
                         .is_none_or(|peer| !peer.is_transport_closed())
             });
+            if let Some(turn) = active.as_ref() {
+                if turn.finishing.is_none()
+                    && turn.task.as_ref().is_some_and(|task| {
+                        task.kind == crate::state::TaskKind::Regular
+                            && !task.cancellation_token.is_cancelled()
+                    })
+                {
+                    let mut input = Vec::new();
+                    state.pending.retain(|message| {
+                        if !message.deliver_to_active_turn {
+                            return true;
+                        }
+                        let fragment = ChannelMessage::new(
+                            message.server_key.name(),
+                            &message.notification,
+                            /*include_instructions*/ true,
+                        );
+                        input.push(super::TurnInput::ResponseItem(
+                            ContextualUserFragment::into(fragment).into(),
+                        ));
+                        false
+                    });
+                    drop(state);
+                    if !input.is_empty() {
+                        self.input_queue
+                            .extend_pending_input_and_notify_for_turn_state(&turn.turn_state, input)
+                            .await;
+                    }
+                }
+                return;
+            }
             let mut instructions = state.instructions.clone();
             let mut context: Option<ChannelMessage> = None;
             let mut count = 0;
@@ -135,6 +171,7 @@ impl Session {
             let Some(context) = context else { return };
             (count, context, instructions)
         };
+        drop(active);
         let result = super::turn_input::handle(
             self,
             TurnInputRequest::new(TurnInput::ResponseItem(ContextualUserFragment::into(

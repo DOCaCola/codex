@@ -768,13 +768,37 @@ impl UnifiedExecProcessManager {
                     })
                 })
                 .transpose()?;
-            let collected_output = Self::collect_output_until_deadline(
+            let mut collected_output = HeadTailBuffer::default();
+            let collect = Self::collect_into_until_deadline(
                 process.output_handles(),
                 Some(context.session.subscribe_elicitation_pause_state()),
                 deadline,
-            )
-            .await;
+                &mut collected_output,
+            );
+            let yielded = if process_stored
+                && matches!(
+                prepared.wait,
+                crate::tools::handlers::unified_exec::preparation::CommandWait::ForegroundUntilInput
+            ) {
+                let (activity, pending) = crate::thread_input::subscribe_input_activity(
+                    &context.session,
+                    &context.step_context.turn.sub_id,
+                )
+                .await;
+                tokio::select! {
+                    biased;
+                    () = collect => false,
+                    crate::thread_input::InputWaitOutcome::Steered
+                    | crate::thread_input::InputWaitOutcome::MailboxActivity =
+                        crate::thread_input::wait_for_activity(activity, pending),
+                        if !process.has_exited() => true,
+                }
+            } else {
+                collect.await;
+                false
+            };
             if let Some(completion) = completion.as_mut()
+                && !yielded
                 && !process.has_exited()
             {
                 completion.timed_out = true;
@@ -1703,9 +1727,20 @@ impl UnifiedExecProcessManager {
     )]
     pub(super) async fn collect_output_until_deadline<const MAX_BYTES: usize>(
         output: &OutputHandles<MAX_BYTES>,
+        pause_state: Option<watch::Receiver<bool>>,
+        deadline: Option<Instant>,
+    ) -> HeadTailBuffer<MAX_BYTES> {
+        let mut collected = HeadTailBuffer::default();
+        Self::collect_into_until_deadline(output, pause_state, deadline, &mut collected).await;
+        collected
+    }
+
+    async fn collect_into_until_deadline<const MAX_BYTES: usize>(
+        output: &OutputHandles<MAX_BYTES>,
         mut pause_state: Option<watch::Receiver<bool>>,
         mut deadline: Option<Instant>,
-    ) -> HeadTailBuffer<MAX_BYTES> {
+        collected: &mut HeadTailBuffer<MAX_BYTES>,
+    ) {
         const POST_EXIT_CLOSE_WAIT_CAP: Duration = Duration::from_millis(50);
 
         enum StopReason {
@@ -1722,7 +1757,6 @@ impl UnifiedExecProcessManager {
             cancellation_token,
             ..
         } = output;
-        let mut collected = HeadTailBuffer::default();
         let mut exit_signal_received = cancellation_token.is_cancelled();
         let mut post_exit_deadline: Option<Instant> = None;
         let stop_reason = loop {
@@ -1821,7 +1855,6 @@ impl UnifiedExecProcessManager {
         );
         span.record("output_closed", output_closed.load(Ordering::Acquire));
         span.record("outcome", "completed");
-        collected
     }
 
     async fn extend_deadlines_while_paused(

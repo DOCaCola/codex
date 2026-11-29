@@ -72,6 +72,12 @@ maintaining parallel logic or compatibility fallbacks.
 - Local behavior: per-server `channel = true` opts stdio servers into the
   `claude/channel` capability and `notifications/claude/channel` contract.
   Bounded session queues start idle automatic turns and batch busy arrivals.
+  With `channel = true`, set `channel_active_turn_events = ["job.ready"]`
+  under a server to deliver those exact, case-sensitive `meta.event_kind`
+  values as external context to a running regular turn. Missing or empty
+  lists select no events. Other events retain idle delivery. A standalone managed
+  foreground command yields its live terminal on notifying input; the
+  process deadline remains in force. Dependency steps still wait for exit.
   Reply tools use normal MCP discovery; one-way channels also receive server
   instructions without requiring a tool catalog.
 - This replaces `surface_notifications`, generic notification context, and

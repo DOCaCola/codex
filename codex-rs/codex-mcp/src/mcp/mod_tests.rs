@@ -827,6 +827,7 @@ async fn effective_mcp_servers_preserve_runtime_servers() {
             tool_input_schema_max_bytes: None,
             omit_tools_from: None,
             channel: false,
+            channel_active_turn_events: Vec::new(),
 
             disabled_reason: None,
             startup_timeout_sec: None,
@@ -859,6 +860,7 @@ async fn effective_mcp_servers_preserve_runtime_servers() {
             tool_input_schema_max_bytes: None,
             omit_tools_from: None,
             channel: false,
+            channel_active_turn_events: Vec::new(),
 
             disabled_reason: None,
             startup_timeout_sec: None,

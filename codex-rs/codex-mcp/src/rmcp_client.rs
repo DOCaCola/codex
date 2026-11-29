@@ -138,6 +138,7 @@ const UNTRUSTED_CONNECTOR_META_KEYS: &[&str] = &[
 
 #[derive(Debug, Clone)]
 pub struct McpChannelMessage {
+    pub deliver_to_active_turn: bool,
     pub server_key: McpServerKey,
     pub notification: ChannelNotification,
     pub registration: Arc<()>,
@@ -145,6 +146,13 @@ pub struct McpChannelMessage {
 
 pub type SendMcpChannelMessage =
     Arc<dyn Fn(McpChannelMessage) -> BoxFuture<'static, Result<()>> + Send + Sync>;
+
+fn matches_active_turn_event(notification: &ChannelNotification, events: &[String]) -> bool {
+    notification
+        .meta
+        .get("event_kind")
+        .is_some_and(|kind| events.contains(kind))
+}
 
 pub fn ignore_mcp_channel_messages() -> SendMcpChannelMessage {
     Arc::new(|_| async { Ok(()) }.boxed())
@@ -421,6 +429,10 @@ impl ManagedClientStartup {
                         client_elicitation_capability,
                         client_mcp_extensions,
                         channel: server.config().channel,
+                        channel_active_turn_events: server
+                            .config()
+                            .channel_active_turn_events
+                            .clone(),
                         mcp_channel_sender,
                         auth_changes,
                         catalog_item_limit,
@@ -1185,6 +1197,7 @@ async fn start_server_task(
         client_elicitation_capability,
         client_mcp_extensions,
         channel,
+        channel_active_turn_events,
         mcp_channel_sender,
         auth_changes,
         catalog_item_limit,
@@ -1193,12 +1206,15 @@ async fn start_server_task(
     let send_notification = channel.then(|| {
         let sender = Arc::clone(&mcp_channel_sender);
         let server_key = server_key.clone();
-        Box::new(move |notification| {
+        Box::new(move |notification: ChannelNotification| {
+            let deliver_to_active_turn =
+                matches_active_turn_event(&notification, &channel_active_turn_events);
             let registration = Arc::clone(&channel_registration);
             let sender = Arc::clone(&sender);
             let server_key = server_key.clone();
             async move {
                 sender(McpChannelMessage {
+                    deliver_to_active_turn,
                     registration,
                     server_key,
                     notification,
@@ -1496,6 +1512,7 @@ struct StartServerTaskParams {
     client_elicitation_capability: ElicitationCapability,
     client_mcp_extensions: ClientMcpExtensions,
     channel: bool,
+    channel_active_turn_events: Vec<String>,
     mcp_channel_sender: SendMcpChannelMessage,
     auth_changes: Option<watch::Receiver<AuthChangeState>>,
     catalog_item_limit: usize,
@@ -1708,6 +1725,29 @@ mod tests {
     use rmcp::model::JsonObject;
     use rmcp::model::MetaObject;
     use rmcp::transport::auth::AuthError;
+
+    #[test]
+    fn active_turn_delivery_requires_an_exact_configured_event_kind() {
+        let events = ["job.ready".to_owned(), "job.failed".to_owned()];
+        let mut notification = ChannelNotification {
+            content: "job.ready".into(),
+            meta: Default::default(),
+            instructions: None,
+            connection: None,
+        };
+        assert!(!matches_active_turn_event(&notification, &events));
+        for (kind, expected) in [
+            ("job.ready", true),
+            ("job.failed", true),
+            ("JOB.READY", false),
+            ("job.ready.more", false),
+            ("output", false),
+        ] {
+            notification.meta.insert("event_kind".into(), kind.into());
+            assert_eq!(matches_active_turn_event(&notification, &events), expected);
+            assert!(!matches_active_turn_event(&notification, &[]));
+        }
+    }
 
     #[test]
     fn startup_outcome_error_identifies_authentication_required() {

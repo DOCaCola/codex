@@ -165,6 +165,7 @@ pub(crate) fn has_explicit_http_authorization(config: &McpServerConfig) -> bool 
 #[derive(Clone)]
 pub(crate) struct McpServerConnectionIdentity {
     channel: bool,
+    channel_active_turn_events: Vec<String>,
     auth: McpServerAuth,
     pub(crate) credential_policy: McpCredentialPolicy,
     transport: McpServerTransportConfig,
@@ -294,6 +295,7 @@ impl McpServerConnectionIdentity {
 
         Self {
             channel: config.channel,
+            channel_active_turn_events: config.channel_active_turn_events.clone(),
             auth: config.auth.clone(),
             credential_policy: server.credential_policy(),
             transport: config.transport.clone(),
@@ -336,6 +338,7 @@ impl McpServerConnectionIdentity {
         };
         self.auth == other.auth
             && self.channel == other.channel
+            && self.channel_active_turn_events == other.channel_active_turn_events
             && self.credential_policy == other.credential_policy
             && self.transport == other.transport
             && self.environment_id == other.environment_id

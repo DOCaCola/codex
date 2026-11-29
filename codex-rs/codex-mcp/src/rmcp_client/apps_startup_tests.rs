@@ -47,6 +47,7 @@ async fn start_overlapping_apps_clients(
         let params = StartServerTaskParams {
             channel_registration: Arc::new(()),
             channel: false,
+            channel_active_turn_events: Vec::new(),
             mcp_channel_sender: ignore_mcp_channel_messages(),
             server_key: McpServerKey::unscoped(CODEX_APPS_MCP_SERVER_NAME),
             publish_apps: Some(publish),

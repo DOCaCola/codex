@@ -47,6 +47,7 @@ pub(crate) enum ExecCommandLifetime {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CommandWait {
     InitialYield,
+    ForegroundUntilInput,
     Completion { timeout: Option<Duration> },
 }
 
@@ -104,23 +105,21 @@ impl PreparedExecCommand {
                     "timeout_ms is too large".into(),
                 ));
             }
-            if policy.enabled && (mode == ExecutionMode::Foreground || is_dependency) {
+            if !is_dependency && mode == ExecutionMode::Foreground {
+                self.wait = CommandWait::ForegroundUntilInput;
+            } else if policy.enabled && is_dependency {
                 // The process-start deadline below owns termination for opted-in jobs.
                 self.wait = CommandWait::Completion { timeout: None };
             } else if mode == ExecutionMode::Foreground {
-                self.wait = CommandWait::Completion {
-                    timeout: if is_dependency {
-                        timeout
-                    } else {
-                        Some(timeout.unwrap_or(Duration::from_secs(300)))
-                    },
-                };
+                self.wait = CommandWait::Completion { timeout };
             }
             Some(Execution {
                 mode,
                 explicit_timeout: timeout,
                 timeout: if policy.enabled {
                     policy.deadline(mode, timeout)
+                } else if mode == ExecutionMode::Foreground && !is_dependency {
+                    Some(timeout.unwrap_or(Duration::from_secs(300)))
                 } else if mode == ExecutionMode::Foreground {
                     None
                 } else {

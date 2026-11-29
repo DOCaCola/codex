@@ -262,6 +262,8 @@ pub struct McpServerConfig {
     /// experimental `claude/channel` server capability. Events may start idle turns.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub channel: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channel_active_turn_events: Vec<String>,
     /// UTF-8 byte threshold for compacting each ordinary MCP tool input schema. Defaults to 5,000 bytes.
     /// Code Mode also uses an explicitly configured limit when rendering each tool's input type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -449,6 +451,9 @@ pub struct RawMcpServerConfig {
     pub tool_input_schema_max_bytes: Option<NonZeroUsize>,
     #[serde(default)]
     pub channel: Option<bool>,
+    /// Exact channel metadata `event_kind` values eligible for active-turn delivery.
+    #[serde(default)]
+    pub channel_active_turn_events: Option<Vec<String>>,
     #[serde(default)]
     pub omit_tools_from: Option<Vec<ToolExposureSurface>>,
     #[serde(default)]
@@ -497,6 +502,7 @@ impl TryFrom<RawMcpServerConfig> for McpServerConfig {
             supports_parallel_tool_calls,
 
             channel,
+            channel_active_turn_events,
             tool_input_schema_max_bytes,
             omit_tools_from,
             default_tools_approval_mode,
@@ -634,6 +640,7 @@ impl TryFrom<RawMcpServerConfig> for McpServerConfig {
             supports_parallel_tool_calls: supports_parallel_tool_calls.unwrap_or_default(),
 
             channel: channel.unwrap_or_default(),
+            channel_active_turn_events: channel_active_turn_events.unwrap_or_default(),
             tool_input_schema_max_bytes,
             omit_tools_from,
             disabled_reason: None,

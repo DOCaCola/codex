@@ -6,9 +6,13 @@ use std::path::Path;
 
 #[test]
 fn channel_opt_in_round_trips_without_affecting_tool_settings() {
-    let config: McpServerConfig = toml::from_str("command = \"channel-server\"\nchannel = true\n")
+    let config: McpServerConfig = toml::from_str("command = \"channel-server\"\nchannel = true\nchannel_active_turn_events = [\"job.ready\"]\n")
         .expect("channel configuration");
     assert!(config.channel);
+    assert_eq!(
+        config.channel_active_turn_events,
+        vec!["job.ready".to_string()]
+    );
     let restored: McpServerConfig =
         toml::from_str(&toml::to_string(&config).expect("serialize channel configuration"))
             .expect("deserialize channel configuration");
@@ -654,6 +658,7 @@ fn deserialize_ignores_unknown_server_fields() {
             startup_readiness: Default::default(),
             supports_parallel_tool_calls: false,
             channel: false,
+            channel_active_turn_events: Vec::new(),
             tool_input_schema_max_bytes: None,
             omit_tools_from: None,
             disabled_reason: None,

@@ -9,6 +9,9 @@ fn channel_opt_in_changes_connection_identity() {
     config.channel = true;
     let channel = reusable_server_identity("docs", &config, &runtime);
     assert!(!ordinary.has_same_connection_config(&channel));
+    config.channel_active_turn_events.push("job.ready".into());
+    let active = reusable_server_identity("docs", &config, &runtime);
+    assert!(!channel.has_same_connection_config(&active));
 }
 
 #[tokio::test]
@@ -21,6 +24,7 @@ async fn channel_events_require_the_current_registration() {
     manager.insert_test_client("docs", create_ready_async_managed_client(Vec::new()).await);
     let registration = Arc::clone(&manager.test_client("docs").channel_registration);
     let mut message = crate::McpChannelMessage {
+        deliver_to_active_turn: false,
         server_key: McpServerKey::unscoped("docs"),
         registration: Arc::clone(&registration),
         notification: codex_rmcp_client::ChannelNotification {

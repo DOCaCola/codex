@@ -541,6 +541,7 @@ fn stdio_server(
         tool_input_schema_max_bytes: None,
         omit_tools_from: None,
         channel: false,
+        channel_active_turn_events: Vec::new(),
 
         disabled_reason: None,
         startup_timeout_sec: None,
@@ -581,6 +582,7 @@ fn declared_placement_preserves_local_plugin_normalization() {
         tool_input_schema_max_bytes: None,
         omit_tools_from: None,
         channel: false,
+        channel_active_turn_events: Vec::new(),
 
         disabled_reason: None,
         startup_timeout_sec: None,
@@ -917,6 +919,7 @@ fn local_environment_placement_preserves_http_env_references() {
                     tool_input_schema_max_bytes: None,
                     omit_tools_from: None,
                     channel: false,
+                    channel_active_turn_events: Vec::new(),
 
                     disabled_reason: None,
                     startup_timeout_sec: None,

@@ -4539,6 +4539,14 @@
           "default": null,
           "type": "boolean"
         },
+        "channel_active_turn_events": {
+          "default": null,
+          "description": "Exact channel metadata `event_kind` values eligible for active-turn delivery.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "command": {
           "type": "string"
         },

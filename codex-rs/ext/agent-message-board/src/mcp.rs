@@ -124,6 +124,7 @@ impl<C: Sync> McpServerContributor<C> for McpBoards {
                     environment_id: DEFAULT_MCP_SERVER_ENVIRONMENT_ID.into(),
                     enabled: true,
                     channel: false,
+                    channel_active_turn_events: Vec::new(),
                     required: true,
                     startup_readiness: Default::default(),
                     supports_parallel_tool_calls: false,

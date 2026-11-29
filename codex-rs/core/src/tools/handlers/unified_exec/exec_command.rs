@@ -326,6 +326,9 @@ impl ExecCommandHandler {
             network: context.step_context.turn.network.clone(),
         };
         let result = match request.prepared.wait {
+            CommandWait::ForegroundUntilInput => {
+                UnifiedExecProcessManager::exec_command_to_completion(request, &context, None).await
+            }
             CommandWait::Completion { timeout } => {
                 UnifiedExecProcessManager::exec_command_to_completion(request, &context, timeout)
                     .await

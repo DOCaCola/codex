@@ -4,6 +4,7 @@ use pretty_assertions::assert_eq;
 
 fn message(content: &str) -> McpChannelMessage {
     McpChannelMessage {
+        deliver_to_active_turn: false,
         registration: Arc::new(()),
         server_key: McpServerKey::unscoped("channel"),
         notification: ChannelNotification {
@@ -30,6 +31,10 @@ fn queue_preserves_repeated_events_and_rejects_overflow() {
             .collect::<Vec<_>>(),
         vec!["repeat"; CHANNEL_QUEUE_CAPACITY]
     );
+    let mut pause = message("paused");
+    pause.deliver_to_active_turn = true;
+    assert!(state.enqueue(pause));
+    assert!(!state.enqueue(message("overflow")));
 }
 
 #[test]

@@ -10402,6 +10402,7 @@ async fn step_context_keeps_its_mcp_runtime_for_tools() -> anyhow::Result<()> {
             startup_readiness: Default::default(),
             supports_parallel_tool_calls: false,
             channel: false,
+            channel_active_turn_events: Vec::new(),
             tool_input_schema_max_bytes: None,
             omit_tools_from: None,
             disabled_reason: None,
