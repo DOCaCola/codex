@@ -28,6 +28,7 @@ async fn channel_events_require_the_current_registration() {
         server_key: McpServerKey::unscoped("docs"),
         registration: Arc::clone(&registration),
         notification: codex_rmcp_client::ChannelNotification {
+            drops: Default::default(),
             content: "event".to_string(),
             meta: Default::default(),
             instructions: None,

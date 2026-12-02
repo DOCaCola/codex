@@ -1,6 +1,7 @@
 mod auth_status;
 mod bounded_stdio_transport;
 mod channel;
+mod channel_transport;
 mod elicitation_client_service;
 mod ema_auth;
 mod ema_auth_policy;
@@ -50,6 +51,8 @@ pub use auth_status::StreamableHttpOAuthDiscovery;
 pub use auth_status::determine_streamable_http_auth_status;
 pub use auth_status::determine_streamable_http_auth_status_from_credentials;
 pub use auth_status::discover_streamable_http_oauth;
+pub use channel::ChannelDropTracker;
+pub use channel::ChannelDrops;
 pub use channel::ChannelNotification;
 pub use channel::SendChannelMessage;
 pub use codex_protocol::protocol::McpAuthStatus;

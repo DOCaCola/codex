@@ -29,7 +29,6 @@ use serde_json::Map;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use crate::channel::SendChannelMessage;
 use crate::logging_client_handler::LoggingClientHandler;
 use crate::rmcp_client::Elicitation;
 use crate::rmcp_client::ElicitationPauseState;
@@ -111,7 +110,6 @@ impl ElicitationClientService {
     pub(crate) fn new(
         client_info: ClientConfig,
         send_elicitation: SendElicitation,
-        send_notification: Option<SendChannelMessage>,
         pause_state: ElicitationPauseState,
     ) -> Self {
         let supports_openai_form = client_info
@@ -138,7 +136,6 @@ impl ElicitationClientService {
             handler: LoggingClientHandler::new(
                 client_info,
                 clone_send_elicitation(Arc::clone(&send_elicitation)),
-                send_notification,
             ),
             supports_openai_form,
             supports_openai_elicitation_form,

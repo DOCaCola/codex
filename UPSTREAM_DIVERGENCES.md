@@ -71,7 +71,16 @@ maintaining parallel logic or compatibility fallbacks.
 
 - Local behavior: per-server `channel = true` opts stdio servers into the
   `claude/channel` capability and `notifications/claude/channel` contract.
-  Bounded session queues start idle automatic turns and batch busy arrivals.
+  All client transports intercept this method before rmcp fans notifications out
+  into independent tasks. A byte-bounded FIFO buffers through initialization;
+  one consumer per negotiated connection forwards events in wire order.
+  Each server key has 32 pending slots. Overflow evicts its oldest idle-only
+  event outside an in-flight batch. With all slots protected, idle-only arrivals
+  are discarded and opted-in arrivals wait. Intake and session losses are
+  reported once in the next delivery for that server, with bounded kinds and
+  a numeric sequence range when available. Host notice attributes are reserved.
+  Idle turns reserve and acknowledge queue IDs; the rendered limits are 8,000
+  bytes per event and 32,000 bytes per idle batch.
   With `channel = true`, set `channel_active_turn_events = ["job.ready"]`
   under a server to deliver those exact, case-sensitive `meta.event_kind`
   values as external context to a running regular turn. Missing or empty
@@ -83,8 +92,9 @@ maintaining parallel logic or compatibility fallbacks.
 - This replaces `surface_notifications`, generic notification context, and
   VSMCP-specific parsing completely. No configuration alias or legacy ingress.
   VSMCP's server migration is deferred; its logging messages no longer enter model context.
-- Permission relay and HTTP channel delivery are outside this implementation.
-- Remove when: upstream provides equivalent channel ingress and scheduling.
+- Configured channel registration remains stdio-only; permission relay is outside scope.
+- Remove this fork-only ingress, queue policy and scheduling in favor of an
+  official upstream MCP notification surface when upstream ships one.
 
 ## Optional finite command completion delivery
 

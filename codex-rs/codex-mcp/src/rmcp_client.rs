@@ -1730,6 +1730,7 @@ mod tests {
     fn active_turn_delivery_requires_an_exact_configured_event_kind() {
         let events = ["job.ready".to_owned(), "job.failed".to_owned()];
         let mut notification = ChannelNotification {
+            drops: Default::default(),
             content: "job.ready".into(),
             meta: Default::default(),
             instructions: None,

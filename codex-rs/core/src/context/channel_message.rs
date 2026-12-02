@@ -1,11 +1,13 @@
 use codex_protocol::models::ContentItem;
 use codex_protocol::models::ContentItemKind;
 use codex_protocol::models::input_text;
+use codex_rmcp_client::ChannelDrops;
 use codex_rmcp_client::ChannelNotification;
 
 use super::ContextualUserFragment;
 
-pub(crate) const MAX_CHANNEL_CONTEXT_BYTES: usize = 8_000;
+pub(crate) const MAX_CHANNEL_MESSAGE_BYTES: usize = 8_000;
+pub(crate) const MAX_CHANNEL_BATCH_BYTES: usize = 32_000;
 
 /// Externally attributed channel input, including its host-owned routing source.
 #[derive(Debug, Clone)]
@@ -29,8 +31,10 @@ impl ChannelMessage {
         }
         text.push_str(&format!("<channel source=\"{source}\""));
         for (key, value) in &notification.meta {
-            if key != "source"
-                && !key.is_empty()
+            if !matches!(
+                key.as_str(),
+                "source" | "host_notice" | "dropped_count" | "dropped_kinds" | "dropped_sequences"
+            ) && !key.is_empty()
                 && key
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
@@ -44,6 +48,20 @@ impl ChannelMessage {
 
     pub(crate) fn rendered_len(&self) -> usize {
         self.text.len()
+    }
+
+    pub(crate) fn drop_notice(server: &str, drops: &ChannelDrops) -> Self {
+        let source = escape(server);
+        let count = drops.count;
+        let kinds = escape(&drops.kinds.iter().cloned().collect::<Vec<_>>().join(","));
+        let sequences = drops
+            .sequences
+            .map_or_else(String::new, |(min, max)| format!("{min}..{max}"));
+        Self {
+            text: format!(
+                "<channel source=\"{source}\" host_notice=\"events_dropped\" dropped_count=\"{count}\" dropped_kinds=\"{kinds}\" dropped_sequences=\"{sequences}\">\nEarlier events were not delivered. Query the server for current state.\n</channel>"
+            ),
+        }
     }
 
     pub(crate) fn append(&mut self, other: Self) {

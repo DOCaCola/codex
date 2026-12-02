@@ -119,7 +119,9 @@ async fn busy_one_way_channel_batches_identical_events_in_order() -> anyhow::Res
         matches!(event, EventMsg::TurnStarted(_))
     })
     .await;
-    let message = json!({"content":"repeat-event", "meta":{"chat_id":"17"}});
+    // Together the two events exceed the per-message budget but fit one idle turn.
+    let message =
+        json!({"content":format!("repeat-event{}", "x".repeat(4_200)), "meta":{"chat_id":"17"}});
     fs::write(inbox.path(), format!("{message}\n{message}\n"))?;
     for _ in 0..2 {
         wait_for_event(&fixture.codex, |event| {

@@ -16,6 +16,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::AuthProviderResolver;
+use crate::channel_transport::ChannelRoute;
 use crate::local_stdio_transport::DiscoveryOutcome;
 use anyhow::Context;
 use anyhow::Result;
@@ -60,7 +61,6 @@ use rmcp::model::ServerPeerInfo;
 use rmcp::model::ServerResult;
 use rmcp::model::Tool;
 use rmcp::service::ClientCacheConfig;
-use rmcp::service::ClientServiceExt;
 use rmcp::service::RequestHandle;
 use rmcp::service::RoleClient;
 use rmcp::service::RunningService;
@@ -208,7 +208,7 @@ struct InitializeContext {
     timeout: Option<Duration>,
     client_info: InitializeRequestParams,
     send_elicitation: Arc<SendElicitation>,
-    send_notification: Option<Arc<SendChannelMessage>>,
+    channel: Option<ChannelRoute>,
 }
 
 #[derive(Clone)]
@@ -731,7 +731,7 @@ impl RmcpClient {
             timeout,
             client_info: params,
             send_elicitation: Arc::new(send_elicitation),
-            send_notification: send_notification.map(Arc::new),
+            channel: send_notification.map(ChannelRoute::new),
         };
         let pending_transport = {
             let mut guard = self.state.lock().await;
@@ -1638,14 +1638,9 @@ impl RmcpClient {
             if self.protocol_mode == McpProtocolMode::DiscoverLocalStdio {
                 info.protocol_version = McpProtocolMode::Legacy.preferred_protocol_version();
             }
-            let send_notification = initialize_context.send_notification.as_ref().map(|sender| {
-                let sender = Arc::clone(sender);
-                Box::new(move |notification| sender(notification)) as SendChannelMessage
-            });
             ElicitationClientService::new(
                 info,
                 Box::new(move |id, request| send_elicitation(id, request)),
-                send_notification,
                 self.elicitation_pause_state.clone(),
             )
         };
@@ -1665,14 +1660,16 @@ impl RmcpClient {
             TransportRecipe::InProcess { .. } | TransportRecipe::Stdio { .. } => None,
         };
         let lifecycle = self.protocol_mode.client_lifecycle();
+        let channel = initialize_context.channel.as_ref();
         let connect_stdio = |transport: StdioServerTransport, lifecycle| {
             client_service()
-                .serve_with_lifecycle(
+                .serve_with_channels(
                     track_tool_list_changes(
                         OrderedByteTransport::new(transport),
                         Arc::clone(&self.tool_list_revision),
                     ),
                     lifecycle,
+                    channel,
                 )
                 .boxed()
         };
@@ -1680,7 +1677,7 @@ impl RmcpClient {
         let (transport, oauth_runtime) = match pending_transport {
             PendingTransport::InProcess { transport } => (
                 client_service()
-                    .serve_with_lifecycle(
+                    .serve_with_channels(
                         track_tool_list_changes(
                             OrderedByteTransport::new(
                                 IntoTransport::<RoleClient, _, _>::into_transport(transport),
@@ -1688,6 +1685,7 @@ impl RmcpClient {
                             Arc::clone(&self.tool_list_revision),
                         ),
                         lifecycle,
+                        channel,
                     )
                     .boxed(),
                 None,
@@ -1703,12 +1701,13 @@ impl RmcpClient {
             }
             PendingTransport::StreamableHttp { transport } => (
                 client_service()
-                    .serve_with_lifecycle(
+                    .serve_with_channels(
                         track_tool_list_changes(
                             capture_event_notifications(transport),
                             Arc::clone(&self.tool_list_revision),
                         ),
                         lifecycle,
+                        channel,
                     )
                     .boxed(),
                 None,
@@ -1718,18 +1717,20 @@ impl RmcpClient {
                 oauth_runtime,
             } => (
                 client_service()
-                    .serve_with_lifecycle(
+                    .serve_with_channels(
                         track_tool_list_changes(transport, Arc::clone(&self.tool_list_revision)),
                         lifecycle,
+                        channel,
                     )
                     .boxed(),
                 Some(oauth_runtime),
             ),
             PendingTransport::StreamableHttpWithAccessTokenOnly { transport } => (
                 client_service()
-                    .serve_with_lifecycle(
+                    .serve_with_channels(
                         track_tool_list_changes(transport, Arc::clone(&self.tool_list_revision)),
                         lifecycle,
+                        channel,
                     )
                     .boxed(),
                 None,
@@ -1788,8 +1789,7 @@ impl RmcpClient {
             })
             .await?
         };
-        let service_result = handshake.await;
-        let service = match service_result {
+        let (service, inbox) = match handshake.await {
             Ok(service) => service,
             Err(error) => {
                 if let Some(OAuthRuntime::Legacy(runtime)) = oauth_runtime.as_ref()
@@ -1803,22 +1803,8 @@ impl RmcpClient {
             }
         };
 
-        if initialize_context.send_notification.is_some() {
-            let info = service
-                .peer()
-                .peer_info()
-                .ok_or_else(|| anyhow!("channel server information missing"))?;
-            if info.protocol_version >= ProtocolVersion::V_2026_07_28
-                || !info
-                    .capabilities
-                    .experimental
-                    .as_ref()
-                    .is_some_and(|caps| caps.contains_key("claude/channel"))
-            {
-                return Err(anyhow!(
-                    "channel registration requires the claude/channel capability and a protocol revision before 2026-07-28"
-                ));
-            }
+        if let Some(channel) = channel {
+            channel.start(service.peer().clone(), inbox)?;
         }
 
         // Preserve Codex's existing snapshot and request-freshness behavior. rmcp 3
