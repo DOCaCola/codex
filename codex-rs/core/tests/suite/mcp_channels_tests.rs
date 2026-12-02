@@ -10,6 +10,10 @@ async fn channel_fixture(
     let inbox = inbox.to_string_lossy().into_owned();
     test_codex()
         .with_config(move |config| {
+            config
+                .features
+                .enable(Feature::McpConnectionSharing)
+                .expect("MCP connection sharing");
             let mut env = HashMap::from([
                 ("MCP_TEST_CHANNEL_INBOX".to_string(), inbox),
                 (

@@ -686,9 +686,13 @@ impl McpConnectionSet {
                         },
                     )
                 };
-            let discover_local_stdio = config.client.discover_local_stdio
+            // Channel callbacks are session-owned and require the initialized MCP lifecycle.
+            let discover_local_stdio = !configured_config.channel
+                && config.client.discover_local_stdio
                 && server.can_discover_local_stdio(&server_name, runtime_auth_provider.as_ref());
-            let protocol_mode = if discover_local_stdio {
+            let protocol_mode = if configured_config.channel {
+                McpProtocolMode::Legacy
+            } else if discover_local_stdio {
                 McpProtocolMode::DiscoverLocalStdio
             } else {
                 protocol_mode
@@ -783,8 +787,6 @@ impl McpConnectionSet {
             let connection_pool = runtime_context.connection_pool.as_ref().filter(|_| {
                 // Sharing a signed-in helper requires tracking account changes.
                 discover_local_stdio
-                    // Channel callbacks belong to this session, not a pooled helper.
-                    && !configured_config.channel
                     && protocol_mode != McpProtocolMode::Legacy
                     && (auth.is_none() || auth_manager.is_some())
             });

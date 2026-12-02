@@ -19,3 +19,6 @@ WORKSPACE.* text eol=lf
 *.sky text eol=lf
 *.sky.* text eol=lf
 patches/v8_array_sort_elements_kind.patch text eol=lf
+
+# Embedded Lark grammars use LF when composing tool definitions.
+*.lark text eol=lf

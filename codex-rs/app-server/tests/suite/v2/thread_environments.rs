@@ -45,6 +45,11 @@ async fn repeated_turns_accept_default_workspace_overrides() -> Result<()> {
     let started: ThreadStartResponse =
         timeout(DEFAULT_READ_TIMEOUT, server.read_response(request)).await??;
     let expected_environments = started.thread.environments.clone();
+    let runtime_workspace_roots = started
+        .runtime_workspace_roots
+        .into_iter()
+        .map(AbsolutePathBuf::try_from)
+        .collect::<Result<Vec<_>, _>>()?;
     for prompt in ["first turn", "same workspace again"] {
         let completed = timeout(
             DEFAULT_READ_TIMEOUT,
@@ -55,7 +60,7 @@ async fn repeated_turns_accept_default_workspace_overrides() -> Result<()> {
                     text_elements: vec![],
                 }],
                 cwd: Some(started.cwd.to_path_buf()),
-                runtime_workspace_roots: Some(started.runtime_workspace_roots.clone()),
+                runtime_workspace_roots: Some(runtime_workspace_roots.clone()),
                 ..Default::default()
             }),
         )

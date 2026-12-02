@@ -687,3 +687,17 @@ notes are excluded. The original local development branches retain that history.
   sandbox executable configuration.
 - The fork's `fast-release` profile and `macos-26` workflow remain in use.
   The workspace version is `0.172.0-doca.1`.
+
+## Stable v0.173.0 integration
+
+- CodexDC's background-work guard shares the app-server thread listener with
+  upstream's asynchronous request replay. The fork uses upstream's pending
+  work admission for background continuations and retries queued MCP channel
+  delivery when turn admission reopens.
+- The stdio test fixture retains the channel hook and uses upstream's startup
+  barrier and negotiated MCP client capability lookup. Channel registrations
+  explicitly select the initialized MCP lifecycle when discovery is enabled.
+  Embedded tool grammars use LF checkout bytes so grammar composition works
+  on Windows.
+- The Windows x64 and Apple Silicon workflow retains the `fast-release`
+  profile and `macos-26` runner. The workspace version is `0.173.0-doca`.
