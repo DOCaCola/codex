@@ -21,7 +21,14 @@ use crate::tools::context::ExecCommandToolOutput;
 pub(super) struct Completion<'a> {
     pub timeout: Option<Duration>,
     pub timed_out: bool,
-    pub process: &'a OnceLock<Arc<UnifiedExecProcess>>,
+    process: &'a OnceLock<Arc<UnifiedExecProcess>>,
+}
+
+impl Completion<'_> {
+    pub(super) fn publish_process(&self, process: &Arc<UnifiedExecProcess>) {
+        let _ = self.process.set(Arc::clone(process));
+        process.mark_managed();
+    }
 }
 
 impl UnifiedExecProcessManager {
@@ -128,3 +135,7 @@ impl UnifiedExecProcessManager {
         result
     }
 }
+
+#[cfg(test)]
+#[path = "oneshot_tests.rs"]
+mod tests;

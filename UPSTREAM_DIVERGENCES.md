@@ -711,3 +711,17 @@ notes are excluded. The original local development branches retain that history.
   on Windows.
 - The Windows x64 and Apple Silicon workflow retains the `fast-release`
   profile and `macos-26` runner. The workspace version is `0.173.0-doca`.
+
+## Stable v0.174.0 integration
+
+- Managed commands use upstream's cancellable startup, terminal publication,
+  and separate approval pauses for results and execution deadlines. Foreground
+  jobs can still yield on fresh input, and command stack dependencies wait for
+  completion. Worker self-stop can deliver ready results without parking.
+- Ordered channel intake composes with the upstream MCP session-expiry
+  transport. Per-server channel registrations retain initialized stdio, and
+  ordinary servers follow upstream discovery and authentication.
+- TUI background timers follow the shared frame and command lifecycle, and
+  CodexDC's thread view uses upstream's lightweight settings snapshot.
+- The fork retains daemon auto-start, `fast-release`, and `macos-26` for
+  Apple Silicon. The workspace version is `0.174.0-doca`.

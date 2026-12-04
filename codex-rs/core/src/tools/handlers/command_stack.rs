@@ -94,10 +94,7 @@ impl ToolExecutor<ToolInvocation> for CommandStackHandler {
         )
     }
 
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(self.handle_call(invocation))
     }
 }
@@ -279,7 +276,7 @@ impl CommandStackHandler {
                         parent.cancellation_token.clone(),
                         Arc::new(ToolCallState {
                             command_stack: Some(crate::tools::context::CommandStackIdentity {
-                                parent_call_id: parent.call_id.clone(),
+                                parent_call_id: parent.call_id.to_string(),
                                 step,
                                 index,
                             }),
@@ -549,7 +546,7 @@ fn build_child_call(
     };
 
     Ok(ToolCall {
-        call_id: format!("{parent_call_id}:{}:{index}", command.step),
+        call_id: format!("{parent_call_id}:{}:{index}", command.step).into(),
         tool_name,
         payload,
         encrypted_function_args: None,
@@ -639,7 +636,7 @@ fn normalize_child_result(
             let mut running = false;
             let dependency_succeeded = match command_type {
                 CommandType::ExecCommand | CommandType::WriteStdin => {
-                    let status = result.result.code_mode_result(&result.payload);
+                    let status = result.result.code_mode_result(&result.payload).into_json();
                     running = features.enabled(codex_features::Feature::BackgroundCommandDelivery)
                         && status.get("session_id").is_some();
                     status.get("completion_delivery").is_none()
@@ -885,7 +882,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(child.call_id, "call-command-stack:3:2");
+        assert_eq!(child.call_id.as_str(), "call-command-stack:3:2");
         assert_eq!(child.tool_name, ToolName::plain("exec_command"));
     }
 
@@ -903,7 +900,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(child.call_id, "call-command-stack:1:0");
+        assert_eq!(child.call_id.as_str(), "call-command-stack:1:0");
         assert_eq!(child.tool_name, ToolName::plain("write_stdin"));
         assert!(matches!(child.payload, ToolPayload::Function { .. }));
     }
@@ -1065,10 +1062,7 @@ end"#,
             })
         }
 
-        fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-        where
-            ToolInvocation: 'a,
-        {
+        fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a> {
             let calls = Arc::clone(&self.calls);
             let fail = self.fail;
             let name = self.name;
@@ -1107,7 +1101,7 @@ end"#,
             turn,
             cancellation_token: tokio_util::sync::CancellationToken::new(),
             tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-            call_id: "call-command-stack".to_string(),
+            call_id: "call-command-stack".into(),
             tool_name: ToolName::plain("command_stack"),
             source: ToolCallSource::Direct,
             payload: ToolPayload::Custom {

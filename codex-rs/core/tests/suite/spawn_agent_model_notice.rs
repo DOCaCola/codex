@@ -15,10 +15,12 @@ use core_test_support::test_codex::test_codex;
 use pretty_assertions::assert_eq;
 use test_case::test_case;
 
-#[test_case(MultiAgentVersion::V1, 5; "v1_exact_cap")]
-#[test_case(MultiAgentVersion::V1, 6; "v1_truncated")]
-#[test_case(MultiAgentVersion::V2, 5; "v2_exact_cap")]
-#[test_case(MultiAgentVersion::V2, 6; "v2_truncated")]
+const MODEL_OVERRIDE_LIMIT: usize = 16;
+
+#[test_case(MultiAgentVersion::V1, MODEL_OVERRIDE_LIMIT; "v1_exact_cap")]
+#[test_case(MultiAgentVersion::V1, MODEL_OVERRIDE_LIMIT + 1; "v1_truncated")]
+#[test_case(MultiAgentVersion::V2, MODEL_OVERRIDE_LIMIT; "v2_exact_cap")]
+#[test_case(MultiAgentVersion::V2, MODEL_OVERRIDE_LIMIT + 1; "v2_truncated")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn spawn_agent_description_discloses_truncated_model_overrides(
     multi_agent_version: MultiAgentVersion,
@@ -80,7 +82,7 @@ async fn spawn_agent_description_discloses_truncated_model_overrides(
 
     let namespace = match multi_agent_version {
         MultiAgentVersion::V1 => "multi_agent_v1",
-        MultiAgentVersion::V2 => "collaboration",
+        MultiAgentVersion::V2 | MultiAgentVersion::V3 => "collaboration",
         MultiAgentVersion::Disabled => unreachable!("this test requires spawning"),
     };
     let body = response.single_request().body_json();
@@ -93,11 +95,16 @@ async fn spawn_agent_description_discloses_truncated_model_overrides(
         .filter_map(|line| line.strip_prefix("- `"))
         .map(|line| line.split_once('`').expect("model identifier").0)
         .collect::<Vec<_>>();
-    assert_eq!(
-        advertised_models,
-        vec!["model-1", "model-2", "model-3", "model-4", "model-5"]
+    let expected_models = (1..=MODEL_OVERRIDE_LIMIT)
+        .map(|number| format!("model-{number}"))
+        .collect::<Vec<_>>();
+    assert_eq!(advertised_models, expected_models);
+    let notice = format!(
+        "This list is truncated to {MODEL_OVERRIDE_LIMIT} entries. Other catalog models may also be valid; try an explicit override before declaring a model unavailable."
     );
-    let notice = "This list is truncated to 5 entries. Other catalog models may also be valid; try an explicit override before declaring a model unavailable.";
-    assert_eq!(description.contains(notice), visible_model_count > 5);
+    assert_eq!(
+        description.contains(&notice),
+        visible_model_count > MODEL_OVERRIDE_LIMIT
+    );
     Ok(())
 }

@@ -34,6 +34,7 @@ async fn repeated_default_workspace_preserves_owner_configuration_and_updates_ta
         mcp_policy: None,
         network_policy: None,
         selected_capability_roots: vec![],
+        plugins: Default::default(),
     };
     for config in [
         EnvironmentConfigState::Pending,

@@ -76,7 +76,7 @@ async fn api_key_discovery_respects_provider_routing() {
             "test-api-key",
             "OpenAI",
             Some("https://example.com/codex"),
-            Some("https://example.com/codex/models"),
+            None,
             "https://example.com/codex",
         ),
         (
@@ -104,7 +104,7 @@ async fn api_key_discovery_respects_provider_routing() {
             "sk-proj-fedramp-synthetic-test-key",
             "OpenAI",
             Some("https://example.com/codex"),
-            Some("https://example.com/codex/models"),
+            None,
             "https://example.com/codex",
         ),
         (
@@ -648,19 +648,30 @@ async fn explicit_catalog_rejects_redirects_without_forwarding_provider_credenti
 }
 
 #[tokio::test]
-async fn custom_base_url_supports_api_key_discovery_without_first_party_auth() {
-    let endpoint = OpenAiModelsEndpoint::new(
-        ModelProviderInfo::create_openai_provider(Some(
-            "https://model.example/backend-api/codex".to_string(),
-        )),
-        Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
-            "test-api-key",
-        ))),
-        /*gateway_auth_manager*/ None,
-    );
+async fn openai_base_url_override_requires_an_explicit_catalog_for_api_key_discovery() {
+    for (model_catalog_url, discovery_supported) in [
+        (None, false),
+        (
+            Some("https://model.example/backend-api/codex/models".into()),
+            true,
+        ),
+    ] {
+        let endpoint = OpenAiModelsEndpoint::new(
+            ModelProviderInfo {
+                model_catalog_url,
+                ..ModelProviderInfo::create_openai_provider(Some(
+                    "https://model.example/backend-api/codex".to_string(),
+                ))
+            },
+            Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
+                "test-api-key",
+            ))),
+            /*gateway_auth_manager*/ None,
+        );
 
-    assert!(endpoint.supports_api_key_models());
-    assert!(!endpoint.uses_codex_backend().await);
+        assert_eq!(endpoint.supports_api_key_models(), discovery_supported);
+        assert!(!endpoint.uses_codex_backend().await);
+    }
 }
 
 #[tokio::test]

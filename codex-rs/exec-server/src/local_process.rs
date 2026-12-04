@@ -593,7 +593,7 @@ impl LocalProcess {
         let deadline = tokio::time::Instant::now() + wait;
 
         loop {
-            let (response, output_notify) = {
+            let (response, output_changed) = {
                 let process_map = self.inner.processes.lock().await;
                 let process = process_map.get(&params.process_id).ok_or_else(|| {
                     invalid_request(format!("unknown process id {}", params.process_id))
@@ -633,7 +633,9 @@ impl LocalProcess {
                         failure: None,
                         sandbox_denied: process.sandbox_denied,
                     },
-                    Arc::clone(&process.output_notify),
+                    // The last stream can wake this read just before exit is published.
+                    // Subscribe under the lock so we cannot miss that next notification.
+                    Arc::clone(&process.output_notify).notified_owned(),
                 )
             };
 
@@ -656,7 +658,7 @@ impl LocalProcess {
             if remaining.is_zero() {
                 return Ok(response);
             }
-            let _ = tokio::time::timeout(remaining, output_notify.notified()).await;
+            let _ = tokio::time::timeout(remaining, output_changed).await;
         }
     }
 
@@ -936,6 +938,10 @@ impl LocalExecProcess {
 }
 
 impl ExecProcess for LocalExecProcess {
+    fn exit_reported(&self) -> bool {
+        self.events.exit_reported()
+    }
+
     fn process_id(&self) -> &ProcessId {
         &self.process_id
     }
@@ -1107,11 +1113,11 @@ fn watch_exit(
     }
     async move {
         let exit_code = exit_rx.await.unwrap_or(-1);
-        let sandboxed = {
+        let wait_for_output = {
             let mut processes = inner.processes.lock().await;
             match processes.get_mut(&process_id) {
                 Some(ProcessEntry::Running(process)) => {
-                    let sandboxed = process.sandbox != SandboxType::None;
+                    process.events.report_exit();
                     if let Some(metrics) = process.metrics.take() {
                         metrics.finish(if process.termination_requested {
                             "terminated"
@@ -1121,13 +1127,16 @@ fn watch_exit(
                             "error"
                         });
                     }
-                    sandboxed
+                    // Subscribe under the lock so the last stream cannot close between
+                    // checking the count and registering for its notification.
+                    (process.sandbox != SandboxType::None && process.open_streams > 0)
+                        .then(|| output_notify.notified())
                 }
-                Some(ProcessEntry::Starting(_)) | None => false,
+                Some(ProcessEntry::Starting(_)) | None => None,
             }
         };
-        if sandboxed {
-            let _ = tokio::time::timeout(Duration::from_millis(20), output_notify.notified()).await;
+        if let Some(wait_for_output) = wait_for_output {
+            let _ = tokio::time::timeout(Duration::from_millis(20), wait_for_output).await;
         }
         let notification = {
             let mut processes = inner.processes.lock().await;
@@ -1210,6 +1219,9 @@ async fn finish_output_stream(process_id: ProcessId, inner: Arc<Inner>) {
 
         if process.open_streams > 0 {
             process.open_streams -= 1;
+            if process.open_streams == 0 && process.sandbox != SandboxType::None {
+                process.output_notify.notify_waiters();
+            }
         }
     }
 
@@ -1297,7 +1309,11 @@ fn notification_sender(inner: &Inner) -> Option<RpcNotificationSender> {
 }
 
 #[cfg(test)]
+#[path = "local_process/tests"]
 mod tests {
+    #[path = "output_close_tests.rs"]
+    mod output_close;
+
     use super::*;
     use codex_exec_server_protocol::JSONRPCMessage;
     use codex_exec_server_protocol::JSONRPCResponse;
@@ -1772,7 +1788,8 @@ mod tests {
     #[tokio::test]
     async fn exit_before_shutdown_records_success() {
         let (backend, metrics, exporter) = telemetry_backend();
-        let mut process = spawn_test_process(&backend, "exit-before-shutdown").await;
+        let mut process =
+            spawn_test_process(&backend, "exit-before-shutdown", SandboxType::None).await;
 
         process.exit(/*exit_code*/ 0);
         let _ = read_process_until_change(&backend, &process.process_id, /*after_seq*/ None).await;
@@ -1784,7 +1801,8 @@ mod tests {
     #[tokio::test]
     async fn termination_request_before_exit_records_terminated() {
         let (backend, metrics, exporter) = telemetry_backend();
-        let mut process = spawn_test_process(&backend, "terminate-before-exit").await;
+        let mut process =
+            spawn_test_process(&backend, "terminate-before-exit", SandboxType::None).await;
 
         assert_eq!(
             backend
@@ -1805,7 +1823,8 @@ mod tests {
     #[tokio::test]
     async fn termination_request_after_exit_cancels_network_policy_decisions() {
         let backend = LocalProcess::default();
-        let mut process = spawn_test_process(&backend, "terminate-after-exit").await;
+        let mut process =
+            spawn_test_process(&backend, "terminate-after-exit", SandboxType::None).await;
         let network_policy_shutdown = CancellationToken::new();
         {
             let mut processes = backend.inner.processes.lock().await;
@@ -1842,7 +1861,8 @@ mod tests {
     #[tokio::test]
     async fn shutdown_before_exit_records_terminated() {
         let (backend, metrics, exporter) = telemetry_backend();
-        let mut process = spawn_test_process(&backend, "shutdown-before-exit").await;
+        let mut process =
+            spawn_test_process(&backend, "shutdown-before-exit", SandboxType::None).await;
 
         backend.shutdown().await;
         process.exit(/*exit_code*/ 0);
@@ -1853,7 +1873,7 @@ mod tests {
     #[tokio::test]
     async fn exited_process_retains_late_output_past_retention() {
         let backend = LocalProcess::default();
-        let mut process = spawn_test_process(&backend, "proc-late-output").await;
+        let mut process = spawn_test_process(&backend, "proc-late-output", SandboxType::None).await;
 
         process.exit(/*exit_code*/ 0);
         let exit_response =
@@ -1915,7 +1935,7 @@ mod tests {
     #[tokio::test]
     async fn process_read_replay_is_bounded_by_chunk_count() {
         let backend = LocalProcess::default();
-        let process = spawn_test_process(&backend, "proc-chunk-count").await;
+        let process = spawn_test_process(&backend, "proc-chunk-count", SandboxType::None).await;
         let retained_chunk_count = RETAINED_OUTPUT_CHUNKS_PER_PROCESS as u64;
 
         {
@@ -2008,7 +2028,8 @@ mod tests {
     #[tokio::test]
     async fn exited_process_keeps_network_proxy_until_inherited_streams_close() {
         let backend = LocalProcess::default();
-        let mut process = spawn_test_process(&backend, "proc-background-child").await;
+        let mut process =
+            spawn_test_process(&backend, "proc-background-child", SandboxType::None).await;
         let (outgoing_tx, outgoing_rx) = mpsc::channel(NOTIFICATION_CHANNEL_CAPACITY);
         #[cfg(not(target_os = "windows"))]
         let mut outgoing_rx = outgoing_rx;
@@ -2139,7 +2160,8 @@ mod tests {
     #[tokio::test]
     async fn closed_process_is_evicted_after_retention() {
         let backend = LocalProcess::default();
-        let mut process = spawn_test_process(&backend, "proc-closed-eviction").await;
+        let mut process =
+            spawn_test_process(&backend, "proc-closed-eviction", SandboxType::None).await;
         let process_id = process.process_id.clone();
 
         process.exit(/*exit_code*/ 0);
@@ -2187,7 +2209,11 @@ mod tests {
         }
     }
 
-    async fn spawn_test_process(backend: &LocalProcess, process_id: &str) -> TestProcess {
+    async fn spawn_test_process(
+        backend: &LocalProcess,
+        process_id: &str,
+        sandbox: SandboxType,
+    ) -> TestProcess {
         let process_id = ProcessId::from(process_id);
         let (stdout_tx, stdout_rx) = mpsc::channel(16);
         let (stderr_tx, stderr_rx) = mpsc::channel(16);
@@ -2218,7 +2244,7 @@ mod tests {
                 closed: false,
                 metrics: Some(backend.inner.telemetry.process_started(&process_id)),
                 termination_requested: false,
-                sandbox: SandboxType::None,
+                sandbox,
                 sandbox_denied: false,
                 network_proxy_handle: None,
                 network_policy_shutdown: None,

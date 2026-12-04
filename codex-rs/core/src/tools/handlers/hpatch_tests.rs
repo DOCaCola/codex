@@ -91,7 +91,7 @@ async fn hooks_capture_the_selected_hpatch_environment_and_reject_redirection() 
         step_context,
         cancellation_token: CancellationToken::new(),
         tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-        call_id: "hpatch-hook".to_string(),
+        call_id: "hpatch-hook".into(),
         tool_name: ToolName::plain("hpatch"),
         source: ToolCallSource::Direct,
         payload: ToolPayload::Custom {
@@ -111,21 +111,11 @@ async fn hooks_capture_the_selected_hpatch_environment_and_reject_redirection() 
             || "in changed.txt\ncommit".to_string(),
             |target| format!("*** Environment ID: {target}\nin changed.txt\ncommit"),
         );
-        let rewritten = handler
-            .with_updated_hook_input(invocation.clone(), serde_json::json!({"command": command}));
+        let rewritten =
+            handler.with_updated_hook_input(&invocation, serde_json::json!({"command": &command}));
         if accepted {
-            let rewritten = rewritten.unwrap();
-            assert_eq!(rewritten.environments.hook_ids(), vec!["other"]);
-            assert_eq!(
-                selected_executor(
-                    &rewritten.environments,
-                    &rewritten.step_context.environments
-                )
-                .unwrap()
-                .selection
-                .environment_id,
-                "other"
-            );
+            assert_eq!(rewritten.unwrap(), ToolPayload::Custom { input: command });
+            assert_eq!(invocation.environments.hook_ids(), vec!["other"]);
         } else {
             assert!(
                 matches!(rewritten, Err(FunctionCallError::RespondToModel(message)) if message == "PreToolUse hook cannot change the tool environment")

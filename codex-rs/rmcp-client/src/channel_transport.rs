@@ -11,7 +11,6 @@ use rmcp::model::ProtocolVersion;
 use rmcp::model::ServerNotification;
 use rmcp::service::ClientInitializeError;
 use rmcp::service::ClientLifecycleMode;
-use rmcp::service::ClientServiceExt;
 use rmcp::service::RunningService;
 use rmcp::service::RxJsonRpcMessage;
 use rmcp::service::TxJsonRpcMessage;
@@ -22,6 +21,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use crate::channel::ChannelDropTracker;
@@ -122,6 +122,7 @@ impl ElicitationClientService {
         transport: T,
         lifecycle: ClientLifecycleMode,
         route: Option<&ChannelRoute>,
+        cancellation: CancellationToken,
     ) -> Result<(RunningService<RoleClient, Self>, ChannelInbox), ClientInitializeError> {
         let (tx, rx) = mpsc::unbounded_channel();
         let (lifetime, closed) = oneshot::channel();
@@ -135,7 +136,13 @@ impl ElicitationClientService {
             }),
         };
         Ok((
-            self.serve_with_lifecycle(transport, lifecycle).await?,
+            rmcp::service::serve_client_with_lifecycle_and_ct(
+                self,
+                transport,
+                lifecycle,
+                cancellation,
+            )
+            .await?,
             ChannelInbox { rx, closed },
         ))
     }

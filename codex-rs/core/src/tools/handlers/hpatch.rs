@@ -71,7 +71,7 @@ impl HpatchHandler {
                 process_id: format!("hpatch-{}", Uuid::new_v4()).into(),
                 metadata: Some(ExecMetadata {
                     thread_id: Some(invocation.session.thread_id()),
-                    tool_call_id: Some(invocation.call_id.clone()),
+                    tool_call_id: Some(invocation.call_id.to_string()),
                 }),
                 argv: vec![
                     CODEX_HPATCH_COMPANION_ARGV0.to_string(),
@@ -294,10 +294,7 @@ impl ToolExecutor<ToolInvocation> for HpatchHandler {
         create_hpatch_freeform_tool(self.multi_environment)
     }
 
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(self.handle_call(invocation))
     }
 }
@@ -336,9 +333,9 @@ impl CoreToolRuntime for HpatchHandler {
 
     fn with_updated_hook_input(
         &self,
-        mut invocation: ToolInvocation,
+        invocation: &ToolInvocation,
         updated_input: serde_json::Value,
-    ) -> Result<ToolInvocation, FunctionCallError> {
+    ) -> Result<ToolPayload, FunctionCallError> {
         let script = updated_hook_command(&updated_input)?;
         let (environment_id, _, _) = parse_input(script, self.multi_environment)?;
         if let Some(environment_id) = environment_id
@@ -348,10 +345,9 @@ impl CoreToolRuntime for HpatchHandler {
                 "PreToolUse hook cannot change the tool environment".to_string(),
             ));
         }
-        invocation.payload = ToolPayload::Custom {
+        Ok(ToolPayload::Custom {
             input: script.to_string(),
-        };
-        Ok(invocation)
+        })
     }
 
     fn post_tool_use_payload(
@@ -365,7 +361,7 @@ impl CoreToolRuntime for HpatchHandler {
         Some(PostToolUsePayload {
             tool_cwd: None,
             tool_name: HookToolName::hpatch(),
-            tool_use_id: invocation.call_id.clone(),
+            tool_use_id: invocation.call_id.to_string(),
             tool_input: serde_json::json!({ "command": input }),
             tool_response: result
                 .post_tool_use_response(&invocation.call_id, &invocation.payload)?,
