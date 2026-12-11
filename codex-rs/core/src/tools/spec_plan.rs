@@ -77,6 +77,7 @@ use crate::tools::tool_namespaces_info::collect_tool_namespaces_info;
 use codex_config::types::ImageGenerationSettings;
 use codex_connectors::apps_config_from_layer_stack;
 use codex_extension_api::ExtensionData;
+use codex_extension_api::ToolRestriction;
 use codex_features::Feature;
 use codex_features::SleepToolMode;
 use codex_login::AuthManager;
@@ -177,13 +178,28 @@ pub(crate) fn build_tool_router(
         .services
         .thread_extension_data
         .get::<crate::WaitForEnvironmentToolConfig>();
+    let restriction = session
+        .services
+        .extensions
+        .host_tool_policy()
+        .and_then(|provider| {
+            provider(
+                &turn_context.config,
+                &turn_context.session_source,
+                &session.services.session_extension_data,
+            )
+        });
+    let tool_policy = match restriction {
+        Some(ToolRestriction::Remove(policy)) => Arc::new(session.tool_policy.intersect(&policy)),
+        None => Arc::clone(&session.tool_policy),
+    };
     let context = CoreToolPlanContext {
         idle_continuation: session.background_continuation.enabled,
         background_job_policy: session
             .background_jobs
             .enabled
             .then_some(session.background_jobs),
-        tool_policy: &session.tool_policy,
+        tool_policy: &tool_policy,
         turn_context,
         model_info,
         environments,
@@ -193,7 +209,7 @@ pub(crate) fn build_tool_router(
         default_agent_type_description: &default_agent_type_description,
         wait_agent_timeouts: wait_agent_timeout_options(turn_context),
     };
-    let mut registry = ToolRegistry::with_tool_policy(Arc::clone(&session.tool_policy));
+    let mut registry = ToolRegistry::with_tool_policy(Arc::clone(&tool_policy));
     add_core_tool_sources(&context, &mut registry);
 
     let registered_mcp_tools = session.services.mcp_handler_cache.append_mcp_tools(
@@ -1681,7 +1697,17 @@ fn add_core_utility_tools(
         .iter()
         .any(|tool| tool == "clock");
     if current_time_reminder_enabled || model_has_clock {
-        registry.add(CurrentTimeHandler);
+        let handler = CurrentTimeHandler;
+        let mode = effective_tool_mode(turn_context, context.model_info);
+        let exposure = if features.enabled(Feature::DeferCurrentTimeTool)
+            && exec_enabled(mode, registry)
+            && !is_excluded_from_code_mode(turn_context, &handler.tool_name())
+        {
+            ToolExposure::Deferred
+        } else {
+            ToolExposure::Direct
+        };
+        registry.add_with_exposure(handler, exposure);
     }
     if features.enabled(Feature::SleepTool)
         && match turn_context.config.sleep_tool_mode {
@@ -1808,7 +1834,7 @@ fn add_command_stack_tool(context: &CoreToolPlanContext<'_>, registry: &mut Tool
     let ToolSpec::Function(write_stdin_spec) = children[1].spec() else {
         return;
     };
-    let mut child_registry = ToolRegistry::default();
+    let mut child_registry = ToolRegistry::with_tool_policy(Arc::clone(&registry.tool_policy));
     for child in &children {
         child_registry.register_trusted(Arc::clone(child));
     }

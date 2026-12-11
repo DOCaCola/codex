@@ -739,3 +739,11 @@ notes are excluded. The original local development branches retain that history.
 - Upstream freezes the legacy `-c` override vocabulary. Set fork-specific
   background job options in `config.toml`.
 - The workspace version is `0.176.0-doca`.
+
+## Stable v0.177.1 integration
+
+- Command stack child calls use the fork's tool router for admission and
+  dispatch, with upstream's session-aware tool-call recording.
+- Tool plans retain fork background job settings and apply upstream's
+  per-step tool policy restrictions.
+- The workspace version is `0.177.1-doca`.
