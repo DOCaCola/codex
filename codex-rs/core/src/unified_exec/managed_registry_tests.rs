@@ -51,7 +51,9 @@ fn job(context: &UnifiedExecContext, process: Arc<UnifiedExecProcess>) -> Arc<Jo
         r#"{"cmd":"echo"}"#,
         &context.session,
         &context.step_context,
-        turn.initial_environments.primary().unwrap(),
+        turn.initial_environments
+            .resolve_env(/*target*/ None)
+            .unwrap(),
     )
     .unwrap()
     .prepare(
@@ -97,7 +99,7 @@ fn job(context: &UnifiedExecContext, process: Arc<UnifiedExecProcess>) -> Arc<Jo
             call_id: context.call_id.clone(),
             environment_id: turn
                 .initial_environments
-                .primary()
+                .resolve_env(/*target*/ None)
                 .unwrap()
                 .selection
                 .environment_id

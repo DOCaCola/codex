@@ -15,6 +15,23 @@ async fn exec_waits_for_background_completion_and_reports_last_turn() -> anyhow:
     for (idle, json_output) in [(false, false), (false, true), (true, false), (true, true)] {
         let test = test_codex_exec();
         let server = start_mock_server().await;
+        std::fs::write(
+            test.home_path().join("config.toml"),
+            format!(
+                r#"
+[features]
+background_jobs = true
+background_jobs_idle_continuation = {idle}
+unified_exec = true
+command_stack = false
+code_mode = false
+enable_request_compression = false
+
+[background_jobs]
+unattended_deadline_ms = 30000
+"#
+            ),
+        )?;
         let schema = json!({"type":"object","properties":{"answer":{"type":"string"}},
             "required":["answer"],"additionalProperties":false});
         let schema_path = test.cwd_path().join("schema.json");
@@ -51,24 +68,6 @@ async fn exec_waits_for_background_completion_and_reports_last_turn() -> anyhow:
                 "--dangerously-bypass-approvals-and-sandbox",
                 "-m",
                 "gpt-5.5",
-                "-c",
-                "features.background_jobs=true",
-                "-c",
-                if idle {
-                    "features.background_jobs_idle_continuation=true"
-                } else {
-                    "features.background_jobs_idle_continuation=false"
-                },
-                "-c",
-                "features.unified_exec=true",
-                "-c",
-                "features.command_stack=false",
-                "-c",
-                "features.code_mode=false",
-                "-c",
-                "features.enable_request_compression=false",
-                "-c",
-                "background_jobs.unattended_deadline_ms=30000",
                 "--output-schema",
             ])
             .arg(&schema_path)

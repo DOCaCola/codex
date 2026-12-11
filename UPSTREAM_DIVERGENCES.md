@@ -725,3 +725,17 @@ notes are excluded. The original local development branches retain that history.
   CodexDC's thread view uses upstream's lightweight settings snapshot.
 - The fork retains daemon auto-start, `fast-release`, and `macos-26` for
   Apple Silicon. The workspace version is `0.174.0-doca`.
+
+## Stable v0.176.0 integration
+
+- Managed commands use upstream's owned resumable execution and terminal
+  publication paths. Foreground commands and command stack dependencies retain
+  their fork wait modes.
+- `codex exec` keeps fork background continuations while adopting upstream's
+  output writer, cloud turn filtering, and cancellation handling.
+- Command stack and `hpatch` use upstream's tool planning and patch verification.
+  MCP channel registration keeps ordered stdio delivery alongside upstream's
+  connection authentication and negotiation.
+- Upstream freezes the legacy `-c` override vocabulary. Set fork-specific
+  background job options in `config.toml`.
+- The workspace version is `0.176.0-doca`.

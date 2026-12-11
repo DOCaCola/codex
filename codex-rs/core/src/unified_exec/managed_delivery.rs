@@ -136,6 +136,7 @@ impl UnifiedExecProcessManager {
                     tool_cwd: output.post_tool_use_cwd(),
                     tool_name: name,
                     tool_use_id: output.event_call_id.clone(),
+                    parent_tool_use_id: None,
                     tool_input: input,
                     tool_response: response,
                 },

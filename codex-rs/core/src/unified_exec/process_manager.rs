@@ -275,6 +275,11 @@ struct PreparedProcessHandles {
     tty: bool,
 }
 
+pub(super) enum ExecMode<'a, 'b> {
+    Resumable { publishing: &'a AtomicBool },
+    OneShot(&'a mut Completion<'b>),
+}
+
 struct InitialExecCommandGuard {
     active: Option<Arc<AtomicBool>>,
     metrics_sidecar: Option<PluginMetricsSidecar>,
@@ -517,9 +522,43 @@ impl UnifiedExecProcessManager {
         request: ExecCommandRequest,
         context: &UnifiedExecContext,
     ) -> Result<ExecCommandToolOutput, UnifiedExecError> {
+        // Dispatch can disappear while a start or end event is being written.
+        // Keep driving the same future only while it owns that publication.
+        let dropped = CancellationToken::new();
+        let _cancel_on_drop = dropped.clone().drop_guard();
+        let child = UnifiedExecContext {
+            cancellation_token: context.cancellation_token.child_token(),
+            ..context.clone()
+        };
+        let task = async move {
+            let manager = &child.session.services.unified_exec_manager;
+            if manager.startup_publications.is_closed() {
+                manager.release_process_id(request.process_id).await;
+                return Err(UnifiedExecError::Cancelled);
+            }
+            // Both branches run on this task. The flag never crosses tasks.
+            let publishing = AtomicBool::new(false);
+            let mode = ExecMode::Resumable {
+                publishing: &publishing,
+            };
+            let mut command = Box::pin(manager.exec_command_inner(request, &child, mode));
+            tokio::select! {
+                biased;
+                _ = dropped.cancelled() => {
+                    if !publishing.load(Ordering::Relaxed) {
+                        return Err(UnifiedExecError::Cancelled);
+                    }
+                    child.cancellation_token.cancel();
+                    command.await
+                }
+                result = &mut command => result,
+            }
+        };
         let result = self
-            .exec_command_inner(request, context, /*completion*/ None)
-            .await;
+            .startup_publications
+            .spawn(task.in_current_span())
+            .await
+            .map_err(|err| UnifiedExecError::process_failed(err.to_string()))?;
         let outcome = match &result {
             Ok(output) if output.process_id.is_some() => "yielded",
             Ok(_) => "exited",
@@ -534,8 +573,12 @@ impl UnifiedExecProcessManager {
         &self,
         request: ExecCommandRequest,
         context: &UnifiedExecContext,
-        mut completion: Option<&mut Completion<'_>>,
+        mode: ExecMode<'_, '_>,
     ) -> Result<ExecCommandToolOutput, UnifiedExecError> {
+        let (mut completion, publishing) = match mode {
+            ExecMode::Resumable { publishing } => (None, Some(publishing)),
+            ExecMode::OneShot(completion) => (Some(completion), None),
+        };
         let managed_slot = if request.managed.is_some_and(|execution| {
             matches!(
                 execution.mode,
@@ -614,8 +657,8 @@ impl UnifiedExecProcessManager {
         let mut stop_if_cancelled = || {
             if resumable
                 && !stopped
-                && context.cancellation_token.is_cancelled()
-                && !process.exit_reported()
+                && (self.startup_publications.is_closed()
+                    || (context.cancellation_token.is_cancelled() && !process.exit_reported()))
             {
                 stopped = true;
                 process.abandon_start();
@@ -660,6 +703,9 @@ impl UnifiedExecProcessManager {
             Some(request.process_id.to_string()),
             plugin_attribution.clone(),
         );
+        if let Some(publishing) = publishing {
+            publishing.store(true, Ordering::Relaxed);
+        }
         let (started_at_ms, publication) = command_approval.handoff().unzip();
         let mut publication = publication.filter(|_| attribution_interrupted);
         let mut begin = {
@@ -710,8 +756,12 @@ impl UnifiedExecProcessManager {
             metrics_sidecar,
             collection_finished: process.output_handles().collection_finished.clone(),
         };
-        let mut store = if !stop_if_cancelled() && process_stored {
-            Some(self.process_store.lock().await)
+        let mut store = if process_stored {
+            tokio::select! {
+                biased;
+                true = stop_on_cancel(), if resumable => None,
+                store = self.process_store.lock() => Some(store),
+            }
         } else {
             None
         };
@@ -749,6 +799,14 @@ impl UnifiedExecProcessManager {
             if stopped {
                 return Err(UnifiedExecError::Cancelled);
             }
+            if resumable && context.cancellation_token.is_cancelled() && process.exit_reported() {
+                // Only replay remains. Release the shared proxy after the normal
+                // denial grace period, even if remote output is still open.
+                let _ =
+                    finish_deferred_network_approval_after_process_exit(deferred_network_approval)
+                        .await;
+                return Err(UnifiedExecError::Cancelled);
+            }
         }
 
         let managed_launch = if (process_stored || context.session.background_jobs.enabled)
@@ -782,6 +840,10 @@ impl UnifiedExecProcessManager {
         } else {
             None
         };
+        // A live process is ready to resume once both registrations are complete.
+        if process_stored && let Some(publishing) = publishing {
+            publishing.store(false, Ordering::Relaxed);
+        }
         let response = async {
             let yield_time_ms = if request.managed.is_some_and(|execution| {
                 execution.mode == super::managed::ExecutionMode::Background
@@ -849,7 +911,18 @@ impl UnifiedExecProcessManager {
                     }
                     false
                 } else {
-                    collect.await;
+                    let interrupted = tokio::select! {
+                        biased;
+                        _ = context.cancellation_token.cancelled(), if resumable => true,
+                        () = collect => false,
+                    };
+                    if interrupted {
+                        if process_stored {
+                            return Err(UnifiedExecError::Cancelled);
+                        }
+                        process.output_drained_notify().notified().await;
+                        collected_output = HeadTailBuffer::default();
+                    }
                     false
                 }
             };
@@ -985,9 +1058,11 @@ impl UnifiedExecProcessManager {
                 }
                 let exit_code = process.exit_code();
                 let exit = exit_code.unwrap_or(-1);
-                initial_exec_command_guard
-                    .finish_plugin_metrics(context, exit)
-                    .await;
+                tokio::select! {
+                    biased;
+                    _ = context.cancellation_token.cancelled(), if resumable => {}
+                    () = initial_exec_command_guard.finish_plugin_metrics(context, exit) => {}
+                }
                 emit_exec_end_for_unified_exec(
                     process.sandbox_type(),
                     Arc::clone(&context.session),
@@ -1007,6 +1082,9 @@ impl UnifiedExecProcessManager {
                 .await;
 
                 self.release_process_id(request.process_id).await;
+                if resumable && context.cancellation_token.is_cancelled() {
+                    return Err(UnifiedExecError::Cancelled);
+                }
                 process
                     .check_for_sandbox_denial_with_text(&text)
                     .await
@@ -1054,6 +1132,7 @@ impl UnifiedExecProcessManager {
         if !response
             .as_ref()
             .is_ok_and(|output| output.process_id.is_some())
+            && !(process_stored && matches!(&response, Err(UnifiedExecError::Cancelled)))
             && let Some(launch) = &managed_launch
         {
             launch.acknowledge();
@@ -1224,23 +1303,14 @@ impl UnifiedExecProcessManager {
                 } else {
                     return Err(UnifiedExecError::StdinClosed);
                 }
-            } else {
-                match process.write(request.input.as_bytes()).await {
-                    Ok(()) => {
-                        // Give the remote process a brief window to react so that we are
-                        // more likely to capture its output in the poll below.
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                    Err(err) => {
-                        if !process.has_exited() {
-                            if matches!(err, UnifiedExecError::ProcessFailed { .. }) {
-                                process.terminate();
-                                self.release_process(process_id, Some(locked_process)).await;
-                            }
-                            return Err(err);
-                        }
-                    }
+            } else if let Err(err) = process.write(request.input.as_bytes()).await
+                && !process.has_exited()
+            {
+                if matches!(err, UnifiedExecError::ProcessFailed { .. }) {
+                    process.terminate();
+                    self.release_process(process_id, Some(locked_process)).await;
                 }
+                return Err(err);
             }
         }
 
@@ -1304,6 +1374,7 @@ impl UnifiedExecProcessManager {
             }
             ProcessStatus::Unknown => {
                 if process.has_exited() {
+                    process.wait_for_graceful_termination().await;
                     (None, process.exit_code(), call_id)
                 } else {
                     return Err(UnifiedExecError::UnknownProcessId { process_id });
@@ -2021,7 +2092,7 @@ impl UnifiedExecProcessManager {
             .map(|(process_id, _, _)| process_id)
     }
 
-    pub(crate) async fn terminate_all_processes(&self) {
+    pub(crate) async fn terminate_all_processes(&self, graceful: bool) {
         self.revoke_managed_commands().await;
         let entries: Vec<ProcessEntry> = {
             let mut processes = self.process_store.lock().await;
@@ -2034,10 +2105,15 @@ impl UnifiedExecProcessManager {
             entries
         };
 
-        for entry in entries {
+        futures::future::join_all(entries.into_iter().map(|entry| async move {
             unregister_network_approval_for_entry(&entry);
-            entry.process.terminate();
-        }
+            if graceful {
+                entry.process.terminate_gracefully().await;
+            } else {
+                entry.process.terminate();
+            }
+        }))
+        .await;
     }
 
     pub(crate) async fn list_processes(&self) -> Vec<BackgroundTerminalInfo> {

@@ -318,17 +318,20 @@ impl Session {
             batch
         };
         drop(active);
-        let result = super::turn_input::handle(
+        let result = super::turn_input::admit(
             self,
+            &tracing::Span::current(),
             TurnInputRequest::new(TurnInput::ResponseItem(ContextualUserFragment::into(
                 context,
             )))
             .on_start(TurnStartOptions {
                 turn_trigger: Some("mcp_channel".to_string()),
                 ..Default::default()
-            }),
+            })
+            .into(),
             TurnInputMode::StartIfIdle,
             super::new_submission_id(),
+            /*realtime_admission*/ None,
         )
         .await;
         self.mcp_channel_state.lock().await.finish_idle(

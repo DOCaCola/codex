@@ -305,13 +305,15 @@ impl Session {
                     .clone(),
                 ..Default::default()
             });
-            match super::turn_input::handle(
+            match super::turn_input::admit(
                 self,
-                request,
+                &tracing::Span::current(),
+                request.into(),
                 TurnInputMode::ContinueIfIdle {
                     expected_previous_turn_id: expected,
                 },
                 sub_id,
+                /*realtime_admission*/ None,
             )
             .await
             {

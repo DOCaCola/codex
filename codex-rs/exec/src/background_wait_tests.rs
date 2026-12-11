@@ -8,6 +8,7 @@ use pretty_assertions::assert_eq;
 fn turn(id: &str, message: Option<&str>) -> Turn {
     Turn {
         id: id.into(),
+        client_turn_id: None,
         root_turn_id: Some(id.into()),
         status: TurnStatus::Completed,
         error: None,

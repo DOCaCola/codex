@@ -20,7 +20,6 @@ use crate::tools::context::ToolInvocation;
 use crate::tools::context::ToolPayload;
 use crate::tools::handlers::ApplyPatchHandler;
 use crate::tools::handlers::hpatch_spec::create_hpatch_freeform_tool;
-use crate::tools::handlers::resolve_tool_environment;
 use crate::tools::handlers::selected_executor;
 use crate::tools::handlers::updated_hook_command;
 use crate::tools::hook_names::HookToolName;
@@ -310,10 +309,10 @@ impl CoreToolRuntime for HpatchHandler {
             ));
         };
         let (environment_id, _, _) = parse_input(input, self.multi_environment)?;
-        let environment = resolve_tool_environment(
-            &invocation.step_context.environments,
-            environment_id.as_deref(),
-        )?;
+        let environment = invocation
+            .step_context
+            .environments
+            .resolve_env(environment_id.as_deref())?;
         Ok(ToolEnvironments::single_executor(environment))
     }
 
@@ -362,6 +361,7 @@ impl CoreToolRuntime for HpatchHandler {
             tool_cwd: None,
             tool_name: HookToolName::hpatch(),
             tool_use_id: invocation.call_id.to_string(),
+            parent_tool_use_id: None,
             tool_input: serde_json::json!({ "command": input }),
             tool_response: result
                 .post_tool_use_response(&invocation.call_id, &invocation.payload)?,

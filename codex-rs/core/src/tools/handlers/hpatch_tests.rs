@@ -70,12 +70,16 @@ async fn hooks_capture_the_selected_hpatch_environment_and_reject_redirection() 
     let mut step_context = StepContext::for_test(Arc::clone(&turn));
     let primary = step_context
         .environments
-        .primary()
+        .resolve_env(/*target*/ None)
         .unwrap()
         .selection
         .environment_id
         .clone();
-    let mut other = step_context.environments.primary().unwrap().clone();
+    let mut other = step_context
+        .environments
+        .resolve_env(/*target*/ None)
+        .unwrap()
+        .clone();
     other.selection.environment_id = "other".to_string();
     Arc::get_mut(&mut step_context)
         .unwrap()
