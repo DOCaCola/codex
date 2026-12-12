@@ -747,3 +747,8 @@ notes are excluded. The original local development branches retain that history.
 - Tool plans retain fork background job settings and apply upstream's
   per-step tool policy restrictions.
 - The workspace version is `0.177.1-doca`.
+
+## Stable v0.177.3 integration
+
+- Adopted upstream's GPT-6.3 Astra catalog entries and provider routing.
+- The workspace version is `0.177.3-doca`.
