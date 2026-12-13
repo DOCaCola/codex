@@ -752,3 +752,9 @@ notes are excluded. The original local development branches retain that history.
 
 - Adopted upstream's GPT-6.3 Astra catalog entries and provider routing.
 - The workspace version is `0.177.3-doca`.
+
+## Stable v0.177.4 integration
+
+- Composer prediction requests select their access program independently of the
+  source turn.
+- The workspace version is `0.177.4-doca`.
