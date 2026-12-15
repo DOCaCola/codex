@@ -7451,6 +7451,51 @@ image(imageItem);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn code_mode_inherits_selected_shell_and_patches_from_output() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+    let server = responses::start_mock_server().await;
+    let (shell, command) = match core_test_support::test_target_os() {
+        core_test_support::TestTargetOs::Windows => {
+            ("cmd", "if defined ComSpec echo inherited-shell")
+        }
+        core_test_support::TestTargetOs::Linux | core_test_support::TestTargetOs::MacOs => {
+            ("bash", "[[ -n $BASH_VERSION ]] && echo inherited-shell")
+        }
+    };
+    let code = format!(
+        r#"
+await tools.exec_command({{cmd: "echo switch", shell: {shell:?}}});
+const result = await tools.exec_command({{cmd: {command:?}}});
+if (result.exit_code === 0) {{
+    await tools.apply_patch(`*** Begin Patch
+*** Add File: result.txt
++${{result.output.trim()}}
+*** End Patch`);
+}}
+text(result.exit_code);
+"#
+    );
+    let (test, response) = run_code_mode_turn_with_config(
+        &server,
+        "create a file from command output",
+        &code,
+        |config| {
+            config.features.enable(Feature::UnifiedExec).unwrap();
+            config.features.enable(Feature::CodeModeOnly).unwrap();
+        },
+    )
+    .await?;
+    let items = custom_tool_output_items(&response.single_request(), "call-1");
+    assert_eq!(text_item(&items, /*index*/ 1), "0");
+    assert_eq!(
+        fs::read_to_string(test.cwd_path().join("result.txt"))?,
+        "inherited-shell
+"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn code_mode_can_apply_patch_via_nested_tool() -> Result<()> {
     skip_if_no_network!(Ok(()));
 

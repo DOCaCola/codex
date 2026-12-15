@@ -1223,18 +1223,13 @@ async fn disabling_shell_tools_disables_command_tools_for_all_environments() {
 }
 
 #[test_case::test_case(ToolMode::Direct; "direct")]
+#[test_case::test_case(ToolMode::CodeMode; "mixed")]
 #[test_case::test_case(ToolMode::CodeModeOnly; "code_mode_only")]
 #[tokio::test]
-async fn command_stack_replaces_direct_shell_tools_for_custom_tool_models(tool_mode: ToolMode) {
+async fn shell_and_patch_follow_the_model_tool_mode_by_default(tool_mode: ToolMode) {
     let plan = probe(|turn| {
-        set_features(
-            turn,
-            &[
-                Feature::ShellTool,
-                Feature::UnifiedExec,
-                Feature::CommandStack,
-            ],
-        );
+        turn.code_mode_available = true;
+        set_features(turn, &[Feature::ShellTool, Feature::UnifiedExec]);
         update_turn_settings_for_test(turn, |settings| {
             let model_info = Arc::make_mut(&mut settings.model_info);
             model_info.shell_type = ConfigShellToolType::UnifiedExec;
@@ -1245,78 +1240,48 @@ async fn command_stack_replaces_direct_shell_tools_for_custom_tool_models(tool_m
     })
     .await;
 
-    plan.assert_visible_contains(&["command_stack"]);
-    plan.assert_visible_lacks(&["exec_command", "write_stdin", "apply_patch"]);
-    plan.assert_registered_contains(&[
-        "command_stack",
-        "exec_command",
-        "write_stdin",
-        "apply_patch",
-    ]);
-    for hidden_child in ["exec_command", "write_stdin", "apply_patch"] {
-        assert_eq!(plan.exposure(hidden_child), ToolExposure::Hidden);
+    assert_eq!(plan.tool_mode, tool_mode);
+    let tools = ["exec_command", "write_stdin", "apply_patch"];
+    if tool_mode == ToolMode::CodeModeOnly {
+        plan.assert_visible_lacks(&tools);
+    } else {
+        plan.assert_visible_contains(&tools);
+    }
+    for name in tools {
+        assert_eq!(
+            plan.code_mode_tool_names.contains_key(name),
+            tool_mode != ToolMode::Direct
+        );
     }
 }
 
+#[test_case::test_case(false; "nested_hpatch")]
+#[test_case::test_case(true; "direct_only_functions")]
 #[tokio::test]
-async fn command_stack_remains_declared_without_ready_environments() {
-    let (_session, mut turn) = make_session_and_context().await;
-    set_features(
-        &mut turn,
-        &[
-            Feature::ShellTool,
-            Feature::UnifiedExec,
-            Feature::CommandStack,
-        ],
-    );
-    update_turn_settings_for_test(&mut turn, |settings| {
-        let model_info = Arc::make_mut(&mut settings.model_info);
-        model_info.shell_type = ConfigShellToolType::UnifiedExec;
-        model_info.apply_patch_tool_type = Some(ApplyPatchToolType::Freeform);
-    });
-    let ready = ToolPlanProbe::from_router(plan_with_model(
-        &turn,
-        turn.model_info(),
-        ToolPlanInputs::default(),
-    ));
-    turn.initial_environments.environments.clear();
-    let waiting = ToolPlanProbe::from_router(plan_with_model(
-        &turn,
-        turn.model_info(),
-        ToolPlanInputs::default(),
-    ));
-
-    ready.assert_visible_contains(&["command_stack"]);
-    waiting.assert_visible_contains(&["command_stack"]);
-    waiting.assert_visible_lacks(&["exec_command", "write_stdin", "apply_patch"]);
-    waiting.assert_registered_contains(&["exec_command", "write_stdin", "apply_patch"]);
-}
-
-#[tokio::test]
-async fn command_stack_falls_back_to_direct_tools_without_custom_tool_support() {
+async fn code_mode_respects_patch_selection_and_namespace_policy(direct_only: bool) {
     let plan = probe(|turn| {
         set_features(
             turn,
-            &[
-                Feature::ShellTool,
-                Feature::UnifiedExec,
-                Feature::CommandStack,
-                Feature::Hpatch,
-            ],
+            &[Feature::ShellTool, Feature::UnifiedExec, Feature::Hpatch],
         );
         update_turn_settings_for_test(turn, |settings| {
-            let model_info = Arc::make_mut(&mut settings.model_info);
-            model_info.shell_type = ConfigShellToolType::UnifiedExec;
-            model_info.apply_patch_tool_type = None;
+            let model = Arc::make_mut(&mut settings.model_info);
+            model.shell_type = ConfigShellToolType::UnifiedExec;
+            model.apply_patch_tool_type = Some(ApplyPatchToolType::Freeform);
+            model.tool_mode = Some(ToolMode::CodeModeOnly);
         });
+        if direct_only {
+            update_config(turn, |config| {
+                config.code_mode.direct_only_tool_namespaces = vec!["functions".to_owned()];
+            });
+        }
     })
     .await;
 
-    plan.assert_visible_contains(&["exec_command", "write_stdin", "hpatch"]);
-    plan.assert_visible_lacks(&["command_stack", "apply_patch"]);
-    plan.assert_registered_contains(&["exec_command", "write_stdin", "hpatch", "apply_patch"]);
-    plan.assert_registered_lacks(&["command_stack"]);
     assert_eq!(plan.exposure("apply_patch"), ToolExposure::Hidden);
+    for child in ["exec_command", "write_stdin", "hpatch"] {
+        assert_eq!(plan.code_mode_tool_names.contains_key(child), !direct_only);
+    }
 }
 
 #[tokio::test]

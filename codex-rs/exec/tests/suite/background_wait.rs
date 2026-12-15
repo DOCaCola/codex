@@ -23,7 +23,6 @@ async fn exec_waits_for_background_completion_and_reports_last_turn() -> anyhow:
 background_jobs = true
 background_jobs_idle_continuation = {idle}
 unified_exec = true
-command_stack = false
 code_mode = false
 enable_request_compression = false
 

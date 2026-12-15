@@ -1,8 +1,85 @@
 # Codex — DOCaCola fork
 
-A personal fork of [OpenAI Codex](https://github.com/openai/codex), based on
-`rust-v0.157.1`. This is an independent build, not an official OpenAI release.
-Upstream copyright, Apache-2.0 licensing, and history are preserved.
+A personal fork of [OpenAI Codex](https://github.com/openai/codex) for Windows x64
+and macOS Apple Silicon. It adds persistent shell selection, background jobs
+and desktop integration. This independent build preserves upstream copyright,
+Apache-2.0 licensing and history.
+
+## What this fork changes
+
+### Commands and edits
+
+Codex follows the model's `tool_mode` metadata. Models that advertise Code Mode
+get JavaScript orchestration automatically. `code_mode` also exposes direct tools,
+while `code_mode_only` routes eligible calls through JavaScript. Models without a
+selector keep direct tools by default. No global Code Mode override is needed.
+
+- **Batch commands in Code Mode.** Use `Promise.all` for independent commands.
+  For dependent work, await each call and check its `exit_code`. A `session_id`
+  means the process is still running. With background delivery enabled, use
+  `tools.write_stdin({session_id, chars: "", wait_mode: "completion"})` when
+  the next operation needs the final result. `ALL_TOOLS` lists available tools.
+- **Keep the selected shell.** With unified execution, passing `shell` to a local
+  `exec_command` selects the executable for later commands in the same session.
+  This works in Code Mode and direct calls. Finish the switch before starting
+  parallel calls that inherit it. Each command still starts a separate process.
+  Remote shell selections only affect their own call. Set
+  `persistent_shell_selection = false` under `[features]` for one-off overrides.
+- **Make compact edits.** Enable `hpatch` to replace `apply_patch` with
+  [hpatch](third_party/hpatch/README.md). It translates text and line selections
+  into native patches so Codex still handles permissions and sandboxing.
+
+When upgrading, remove `command_stack` from `[features]` and any instructions
+that require stack steps. The separate batching tool has been retired.
+
+### Background work
+
+Choose the level of automation you need. Each level includes the one above it.
+These settings are off by default. Jobs belong to the running session and do
+not survive a server restart.
+
+| Key under `[features]` | Purpose |
+|---|---|
+| `background_command_delivery` | Return the result of a finite command to its launching turn without repeated status checks. Interactive terminals remain under manual control. |
+| `background_jobs` | Track jobs across turns with stable IDs, deadlines, queued results and elapsed times. Clients can list jobs without consuming their output. |
+| `background_jobs_idle_continuation` | Let the agent finish a turn while work runs. A completed job can start a follow-up turn. After an interruption or in Plan mode, results wait for user input. |
+
+For example, to track builds across turns, add this key
+to the `[features]` section of `~/.codex/config.toml` and start a new session.
+
+```toml
+[features]
+background_jobs = true
+```
+
+The separate `[background_jobs]` section accepts `auto_yield_ms`,
+`foreground_timeout_ms` and `unattended_deadline_ms` for tuning initial waits
+and deadlines. See the [configuration schema](codex-rs/core/config.schema.json).
+
+### Integrations and compatibility
+
+- **MCP channels** let a stdio server notify the agent when work is ready.
+  Set `channel = true` under `[mcp_servers.<name>]` for a server that implements
+  `notifications/claude/channel`. Events normally wait for an idle turn.
+  `channel_active_turn_events = ["job.ready"]` also delivers that exact event
+  kind during an active turn.
+- **CodexDC** can detect the attached fork, list background jobs and follow
+  changes in background activity through the experimental `codexdc/*` app-server
+  methods. Clients can display timers and tell when a thread still has work.
+- **Provider credentials** can differ from the signed-in ChatGPT account.
+  Image generation with independent credentials defers plan eligibility to the
+  provider. Local Reserve banners leave model selection alone by default.
+  Set `luna_reserve_fallback = true` under `[features]` to enable automatic fallback.
+- **Agent model selection** warns when the five-model spawn summary is truncated,
+  so an agent can still request another supported model by name.
+- **Windows compatibility** preserves migration checksums for existing Codex
+  databases. Repeated TUI turns also preserve environment configuration supplied
+  by the client.
+- **Fork updates** keep the CLI and background server on this fork's release
+  feed so an update preserves these features.
+
+For the upstream version behind each merge, implementation details and when to
+retire a fork change, see [UPSTREAM_DIVERGENCES.md](UPSTREAM_DIVERGENCES.md).
 
 ## Install
 
@@ -50,16 +127,6 @@ This fork targets Windows x64 and macOS Apple Silicon. npm, Homebrew, and Python
 package publishing remain upstream-only; use this fork's installers or archives.
 macOS packages have no Developer ID signing or notarization. Desktop integration
 and existing database compatibility require validation on a real Mac.
-
-## Fork features
-
-- Windows Git Bash shell integration.
-- Experimental compact hpatch edits translated into Codex's native patch flow.
-- Command stacks and optional automatic background command completion delivery.
-- Optional inbound MCP notifications and account/provider behavior adjustments.
-
-Feature defaults and configuration live in the source. Review
-[UPSTREAM_DIVERGENCES.md](UPSTREAM_DIVERGENCES.md) when updating from upstream.
 
 ## Build a complete package
 

@@ -62,7 +62,6 @@ fn job(context: &UnifiedExecContext, process: Arc<UnifiedExecProcess>) -> Arc<Jo
     )
     .unwrap();
     let request = ExecCommandRequest {
-        command_stack: None,
         prepared,
         managed: None,
         process_id: 1000,

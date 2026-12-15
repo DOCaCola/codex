@@ -49,7 +49,7 @@ pub(crate) fn create_exec_command_tool(options: ExecCommandHandlerOptions) -> To
     properties.insert(
         "shell".to_string(),
         JsonSchema::string(Some(if options.persist_shell_selection {
-            "Shell binary to launch. For local commands, selecting a shell also makes it active for later commands in this session; put this command alone in its step. Defaults to the active session shell.".to_string()
+            "Shell binary to launch. A local selection becomes active for later commands in this session. Await the switching call before launching commands that inherit it. Omit to use the active shell. Remote selections are per call.".to_string()
         } else {
             "Shell binary to launch. Defaults to the user's default shell.".to_string()
         })),

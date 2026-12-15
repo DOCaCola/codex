@@ -662,7 +662,7 @@ mod tests {
 
     #[test]
     fn exec_command_output_delta_maps_to_command_execution_output_delta() {
-        let child_id = "call-command-stack:1:0";
+        let child_id = "cell:exec:0";
         let notification = item_event_to_server_notification(
             EventMsg::ExecCommandOutputDelta(ExecCommandOutputDeltaEvent {
                 call_id: child_id.to_string(),
@@ -685,8 +685,8 @@ mod tests {
     }
 
     #[test]
-    fn command_stack_child_id_maps_through_command_lifecycle() {
-        let child_id = "call-command-stack:2:1";
+    fn nested_call_id_maps_through_command_lifecycle() {
+        let child_id = "cell:exec:1";
         let cwd: codex_utils_path_uri::PathUri = "file:///C:/workspace".parse().unwrap();
         let begin = item_event_to_server_notification(
             EventMsg::ExecCommandBegin(ExecCommandBeginEvent {

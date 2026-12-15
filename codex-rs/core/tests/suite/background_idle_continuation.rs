@@ -52,7 +52,6 @@ async fn idle_harness(enabled: bool, gate: Arc<PreparationGate>) -> Result<TestC
                     .features
                     .set_enabled(Feature::BackgroundJobsIdleContinuation, enabled)
                     .unwrap();
-                config.features.disable(Feature::CommandStack).unwrap();
                 config.features.disable(Feature::CodeMode).unwrap();
                 config
                     .features

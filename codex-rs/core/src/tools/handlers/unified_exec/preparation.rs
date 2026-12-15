@@ -80,7 +80,6 @@ impl PreparedExecCommand {
         &mut self,
         enabled: bool,
         policy: &crate::unified_exec::background_policy::BackgroundJobPolicy,
-        is_dependency: bool,
         execution_mode: Option<crate::unified_exec::managed::ExecutionMode>,
         timeout_ms: Option<u64>,
     ) -> Result<Option<crate::unified_exec::managed::Execution>, FunctionCallError> {
@@ -112,23 +111,16 @@ impl PreparedExecCommand {
                     "timeout_ms is too large".into(),
                 ));
             }
-            if !is_dependency && mode == ExecutionMode::Foreground {
+            if mode == ExecutionMode::Foreground {
                 self.wait = CommandWait::ForegroundUntilInput;
-            } else if policy.enabled && is_dependency {
-                // The process-start deadline below owns termination for opted-in jobs.
-                self.wait = CommandWait::Completion { timeout: None };
-            } else if mode == ExecutionMode::Foreground {
-                self.wait = CommandWait::Completion { timeout };
             }
             Some(Execution {
                 mode,
                 explicit_timeout: timeout,
                 timeout: if policy.enabled {
                     policy.deadline(mode, timeout)
-                } else if mode == ExecutionMode::Foreground && !is_dependency {
-                    Some(timeout.unwrap_or(Duration::from_secs(300)))
                 } else if mode == ExecutionMode::Foreground {
-                    None
+                    Some(timeout.unwrap_or(Duration::from_secs(300)))
                 } else {
                     timeout
                 },
@@ -152,7 +144,12 @@ impl PreparedExecCommand {
     ) -> ExecApprovalRequirement {
         let environment = &self.turn_environment;
         let session_shell = session.user_shell();
-        let configured_shell = environment.shell.as_ref().unwrap_or(session_shell.as_ref());
+        // An executor selected by the model does not become a user-trusted executable.
+        let configured_shell = if environment.environment().is_remote() {
+            environment.shell.as_ref().unwrap_or(session_shell.as_ref())
+        } else {
+            session_shell.as_ref()
+        };
         // Legacy executors omit the platform. Unknown reported platforms use the
         // more conservative Windows rules rather than silently weakening checks.
         let command_platform = match environment.executor_platform_os.as_deref() {

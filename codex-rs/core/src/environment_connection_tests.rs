@@ -55,8 +55,6 @@ async fn wait_invocation(attachment: Arc<EnvironmentAttachment>) -> ToolInvocati
     turn.initial_environments.environments = vec![TurnEnvironmentState::Ready(remote)];
     let turn = Arc::new(turn);
     ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: session.into(),
         step_context: StepContext::for_test(Arc::clone(&turn)),
         turn,

@@ -41,8 +41,6 @@ async fn spawn_call(parent: &CodexThread) -> anyhow::Result<ToolInvocation> {
         .capture_step_context(session.new_default_turn().await, &CancellationToken::new())
         .await?;
     Ok(ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: Arc::clone(session),
         turn: Arc::clone(&step.turn),
         step_context: step,

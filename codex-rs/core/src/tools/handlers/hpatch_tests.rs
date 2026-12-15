@@ -88,8 +88,6 @@ async fn hooks_capture_the_selected_hpatch_environment_and_reject_redirection() 
         .push(TurnEnvironmentState::Ready(other));
     let handler = HpatchHandler::new(/*multi_environment*/ true);
     let mut invocation = ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: session.into(),
         turn,
         step_context,

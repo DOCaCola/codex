@@ -6945,7 +6945,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         ),
         hooks: arc_swap::ArcSwap::from_pointee(hooks),
         rollout_thread_trace: codex_rollout_trace::ThreadTraceContext::disabled(),
-        user_shell: arc_swap::ArcSwap::from(Arc::new(default_user_shell())),
+        user_shell: Arc::new(default_user_shell()),
         show_raw_agent_reasoning: config.show_raw_agent_reasoning,
         exec_policy,
         auth_manager: auth_manager.clone(),
@@ -7891,8 +7891,6 @@ async fn request_permissions_tool_resolves_legacy_paths_against_selected_environ
         let call_id = call_id.clone();
         async move {
             let invocation = ToolInvocation {
-                command_stack: None,
-                exec_command_is_dependency: false,
                 session,
                 step_context,
                 turn: turn_context,
@@ -7980,8 +7978,6 @@ async fn request_permissions_tool_rejects_invalid_requests(
     let registry =
         ToolRegistry::with_handler_for_test(Arc::new(RequestPermissionsHandler::default()));
     let invocation = ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: Arc::new(session),
         step_context,
         turn: turn_context,
@@ -9270,7 +9266,7 @@ where
         ),
         hooks: arc_swap::ArcSwap::from_pointee(hooks),
         rollout_thread_trace: codex_rollout_trace::ThreadTraceContext::disabled(),
-        user_shell: arc_swap::ArcSwap::from(Arc::new(default_user_shell())),
+        user_shell: Arc::new(default_user_shell()),
         show_raw_agent_reasoning: config.show_raw_agent_reasoning,
         exec_policy,
         auth_manager: Arc::clone(&auth_manager),
@@ -13482,8 +13478,6 @@ async fn unified_exec_rejects_escalated_permissions_when_policy_not_on_request()
     let handler = ExecCommandHandler::default();
     let resp = handler
         .handle(ToolInvocation {
-            command_stack: None,
-            exec_command_is_dependency: false,
             session: Arc::clone(&session),
             turn: Arc::clone(&turn_context),
             step_context,

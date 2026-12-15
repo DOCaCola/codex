@@ -1083,12 +1083,21 @@ impl ThreadEnvironments {
         status
     }
 
+    // Use one synchronized source for the active shell and future environment snapshots.
+    pub(crate) fn local_shell(&self) -> Arc<Shell> {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::new(state.local_shell.clone())
+    }
+
     pub(crate) fn update_local_shell(&self, shell: Shell) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let mut configured = self
             .configured
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if state.local_shell == shell && configured.local_shell == shell {
+            return;
+        }
         state.local_shell = shell.clone();
         configured.local_shell = shell.clone();
         for selected in state

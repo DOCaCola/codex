@@ -62,7 +62,6 @@ async fn background_job_queue_drains_at_sampling_boundaries(
                     .features
                     .set_enabled(Feature::BackgroundJobs, enabled)
                     .unwrap();
-                config.features.disable(Feature::CommandStack).unwrap();
                 config.features.disable(Feature::CodeMode).unwrap();
             }),
     )

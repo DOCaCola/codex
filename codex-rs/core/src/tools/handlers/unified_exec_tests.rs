@@ -32,8 +32,6 @@ async fn invocation_for_payload(
     let (session, turn) = make_session_and_context().await;
     let turn = Arc::new(turn);
     ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: session.into(),
         step_context: StepContext::for_test(Arc::clone(&turn)),
         turn,
@@ -375,8 +373,6 @@ async fn exec_command_rejects_login_when_selected_environment_disallows_it() {
 
     let turn = Arc::new(turn);
     let invocation = ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: session.into(),
         step_context: StepContext::for_test(Arc::clone(&turn)),
         turn,
@@ -468,8 +464,6 @@ async fn exec_command_reuses_foreign_windows_grant() {
     );
     let response = ExecCommandHandler::default()
         .handle(ToolInvocation {
-            command_stack: None,
-            exec_command_is_dependency: false,
             session: Arc::clone(&session),
             step_context,
             turn,
@@ -512,8 +506,6 @@ async fn exec_command_pre_tool_use_payload_uses_raw_command() {
 
     assert_eq!(
         handler.pre_tool_use_payload(&ToolInvocation {
-            command_stack: None,
-            exec_command_is_dependency: false,
             session: session.into(),
             step_context: StepContext::for_test(Arc::clone(&turn)),
             turn,
@@ -545,8 +537,6 @@ async fn exec_command_pre_tool_use_cwd_resolves_selected_environment() {
     turn.initial_environments.environments.push(selected);
     let turn = Arc::new(turn);
     let mut invocation = ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: session.into(),
         step_context: StepContext::for_test(Arc::clone(&turn)),
         turn,
@@ -620,8 +610,6 @@ async fn exec_command_pre_tool_use_payload_skips_write_stdin() {
 
     assert_eq!(
         handler.pre_tool_use_payload(&ToolInvocation {
-            command_stack: None,
-            exec_command_is_dependency: false,
             session: session.into(),
             step_context: StepContext::for_test(Arc::clone(&turn)),
             turn,
@@ -840,7 +828,33 @@ async fn write_stdin_post_tool_use_payload_keeps_parallel_session_metadata_separ
 }
 
 #[tokio::test]
-async fn command_stack_exec_persists_local_shell_selection() -> anyhow::Result<()> {
+async fn rejected_shell_switch_preserves_the_active_shell() {
+    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+    let invocation = invocation_for_payload(
+        "exec_command",
+        "invalid-timeout",
+        ToolPayload::Function {
+            arguments: serde_json::json!({"cmd": "echo hello", "shell": shell, "timeout_ms": 0})
+                .to_string(),
+        },
+    )
+    .await;
+    let session = Arc::clone(&invocation.session);
+    let original = session.services.turn_environments.local_shell();
+    let handler = ExecCommandHandler::new(ExecCommandHandlerOptions {
+        persist_shell_selection: true,
+        ..Default::default()
+    })
+    .with_background_delivery(/*enabled*/ true);
+    let Err(FunctionCallError::RespondToModel(message)) = handler.handle(invocation).await else {
+        panic!("expected a timeout validation error");
+    };
+    assert!(message.contains("timeout_ms must be positive"), "{message}");
+    assert_eq!(session.services.turn_environments.local_shell(), original);
+}
+
+#[tokio::test]
+async fn exec_persists_local_shell_selection() -> anyhow::Result<()> {
     let Some(bash) = crate::shell::get_shell(ShellType::Bash) else {
         return Ok(());
     };
@@ -869,14 +883,16 @@ async fn command_stack_exec_persists_local_shell_selection() -> anyhow::Result<(
     )?;
 
     let selected = handler
-        .maybe_persist_local_shell(&mut args, &session, turn_environment.environment().as_ref())
+        .requested_local_shell(&mut args, turn_environment.environment().as_ref())
         .map_err(|err| anyhow::anyhow!(err.to_string()))?
-        .expect("command-stack exec should persist a requested local shell");
+        .expect("exec should persist a requested local shell");
 
     assert!(args.shell.is_none());
     assert_eq!(selected.shell_type, ShellType::Bash);
-    assert_eq!(session.user_shell().shell_type, ShellType::Bash);
-    assert_eq!(session.user_shell().shell_path, selected.shell_path);
+    session
+        .services
+        .turn_environments
+        .update_local_shell(selected.as_ref().clone());
     let refreshed_snapshot = session.services.turn_environments.snapshot().await;
     assert_eq!(
         refreshed_snapshot
@@ -911,19 +927,22 @@ async fn command_stack_exec_persists_local_shell_selection() -> anyhow::Result<(
             .shell_for_environment(&session, turn_environment)
             .shell_type,
         ShellType::Bash,
-        "later commands in the same stack must not reuse the stale turn shell"
+        "later commands in the same turn must not reuse the stale turn shell"
     );
     Ok(())
 }
 
 #[tokio::test]
-async fn regular_exec_keeps_explicit_shell_one_shot() -> anyhow::Result<()> {
+async fn disabled_persistence_keeps_explicit_shell_one_shot() -> anyhow::Result<()> {
     let Some(bash) = crate::shell::get_shell(ShellType::Bash) else {
         return Ok(());
     };
     let (session, _turn) = make_session_and_context().await;
-    let original_shell = session.user_shell();
-    let handler = ExecCommandHandler::default();
+    let original_shell = session.services.turn_environments.local_shell();
+    let handler = ExecCommandHandler::new(ExecCommandHandlerOptions {
+        persist_shell_selection: false,
+        ..Default::default()
+    });
     let mut args: ExecCommandArgs = parse_arguments(
         &serde_json::json!({
             "cmd": "echo one shot",
@@ -933,12 +952,15 @@ async fn regular_exec_keeps_explicit_shell_one_shot() -> anyhow::Result<()> {
     )?;
 
     let selected = handler
-        .maybe_persist_local_shell(&mut args, &session, &Environment::default_for_tests())
+        .requested_local_shell(&mut args, &Environment::default_for_tests())
         .map_err(|err| anyhow::anyhow!(err.to_string()))?;
 
     assert!(selected.is_none());
     assert!(args.shell.is_some());
-    assert_eq!(session.user_shell().as_ref(), original_shell.as_ref());
+    assert_eq!(
+        session.services.turn_environments.local_shell(),
+        original_shell
+    );
     Ok(())
 }
 
@@ -979,8 +1001,6 @@ async fn exec_command_telemetry_records_configured_snapshot_mode(
     )
     .await;
     let invocation = ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session,
         step_context: StepContext::for_test(Arc::clone(&turn)),
         turn,

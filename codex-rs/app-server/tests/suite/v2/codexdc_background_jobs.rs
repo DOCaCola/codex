@@ -32,13 +32,11 @@ async fn list(
     )
 }
 
-#[test_case::test_case(Some(60_000), false; "explicit_timeout")]
-#[test_case::test_case(None, false; "no_timeout")]
-#[test_case::test_case(None, true; "stack_child")]
+#[test_case::test_case(Some(60_000); "explicit_timeout")]
+#[test_case::test_case(None; "no_timeout")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn codexdc_background_jobs_tracks_running_completion_and_delivery(
     deadline: Option<u64>,
-    stack: bool,
 ) -> Result<()> {
     let model = start_mock_server().await;
     let command = match test_target_os() {
@@ -53,15 +51,7 @@ async fn codexdc_background_jobs_tracks_running_completion_and_delivery(
     if let Some(deadline) = deadline {
         args["timeout_ms"] = json!(deadline);
     }
-    let launch = if stack {
-        ev_custom_tool_call(
-            "stack",
-            "command_stack",
-            &format!("exec_command\n{args}\nend"),
-        )
-    } else {
-        ev_function_call("launch", "exec_command", &args.to_string())
-    };
+    let launch = ev_function_call("launch", "exec_command", &args.to_string());
     let _responses = mount_sse_sequence(
         &model,
         vec![
@@ -78,16 +68,11 @@ async fn codexdc_background_jobs_tracks_running_completion_and_delivery(
     )
     .await;
     let home = TempDir::new()?;
-    let mut config = MockResponsesConfig::new(&model.uri())
+    let config = MockResponsesConfig::new(&model.uri())
         .with_model("gpt-5.5")
         .with_sandbox_mode("danger-full-access")
         .enable_feature(Feature::BackgroundJobs)
         .disable_feature(Feature::CodeMode);
-    config = if stack {
-        config.enable_feature(Feature::CommandStack)
-    } else {
-        config.disable_feature(Feature::CommandStack)
-    };
     config.write(home.path())?;
     let mut server = TestAppServer::builder()
         .with_codex_home(home.path())
@@ -154,7 +139,7 @@ async fn codexdc_background_jobs_tracks_running_completion_and_delivery(
         )
     );
     assert_eq!(job.item_id, item_id);
-    assert_eq!(job.item_id, if stack { "stack:1:0" } else { "launch" });
+    assert_eq!(job.item_id, "launch");
     assert!(uuid::Uuid::parse_str(&job.job_id).is_ok());
     assert_eq!(
         job.deadline_at_ms,

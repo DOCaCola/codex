@@ -1009,9 +1009,6 @@
             "command_sessions_world_state": {
               "type": "boolean"
             },
-            "command_stack": {
-              "type": "boolean"
-            },
             "compact_filesystem_context": {
               "type": "boolean"
             },
@@ -1355,6 +1352,9 @@
               "type": "boolean"
             },
             "per_environment_context": {
+              "type": "boolean"
+            },
+            "persistent_shell_selection": {
               "type": "boolean"
             },
             "personality": {
@@ -8655,9 +8655,6 @@
         "command_sessions_world_state": {
           "type": "boolean"
         },
-        "command_stack": {
-          "type": "boolean"
-        },
         "compact_filesystem_context": {
           "type": "boolean"
         },
@@ -9001,6 +8998,9 @@
           "type": "boolean"
         },
         "per_environment_context": {
+          "type": "boolean"
+        },
+        "persistent_shell_selection": {
           "type": "boolean"
         },
         "personality": {

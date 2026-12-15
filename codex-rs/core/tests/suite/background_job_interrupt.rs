@@ -15,7 +15,6 @@ async fn interrupt_harness(enabled: bool) -> Result<TestCodexHarness> {
                 .features
                 .set_enabled(Feature::BackgroundJobs, enabled)
                 .unwrap();
-            config.features.disable(Feature::CommandStack).unwrap();
             config.features.disable(Feature::CodeMode).unwrap();
         },
     ))

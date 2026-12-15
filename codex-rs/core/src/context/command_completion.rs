@@ -39,19 +39,11 @@ impl CommandCompletion {
         mut self,
         job: &crate::unified_exec::managed::metadata::JobMetadata,
     ) -> Self {
-        let stack = job.stack.as_ref().map(|stack| {
-            serde_json::json!({
-                "parent_call_id": json_bounded(&stack.parent_call_id, 64),
-                "step": stack.step,
-                "index": stack.index,
-            })
-        });
         self.metadata = Some(
             serde_json::json!({
                 "job_id": job.job_id,
                 "originating_turn": json_bounded(&job.originating_turn, 64),
                 "operation": json_bounded(&job.call_id, 64),
-                "stack": stack,
                 "command": json_bounded(&job.command, 96),
                 "duration_ms": job.duration_ms,
                 "deadline_fired": job.deadline_fired,

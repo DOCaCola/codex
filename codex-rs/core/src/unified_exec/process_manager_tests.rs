@@ -759,7 +759,6 @@ async fn failed_initial_end_for_unstored_process_uses_fallback_output() {
     .prepare(ExecCommandLifetime::Interactive, session.user_shell())
     .expect("prepare command");
     let request = ExecCommandRequest {
-        command_stack: None,
         prepared,
         managed: None,
         process_id: 123,

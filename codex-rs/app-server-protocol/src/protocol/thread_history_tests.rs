@@ -3385,7 +3385,7 @@ fn changed_rollout_items_drop_prior_changes_for_removed_turns() {
 }
 
 #[test]
-fn replays_parallel_command_stack_children_as_distinct_command_items() {
+fn replays_parallel_commands_as_distinct_command_items() {
     let cwd: codex_utils_path_uri::PathUri = test_path_buf("/tmp").abs().into();
     let events = vec![
         EventMsg::TurnStarted(TurnStartedEvent {
@@ -3407,7 +3407,7 @@ fn replays_parallel_command_stack_children_as_distinct_command_items() {
             ..Default::default()
         }),
         EventMsg::ExecCommandBegin(ExecCommandBeginEvent {
-            call_id: "call-command-stack:1:0".into(),
+            call_id: "cell:exec:0".into(),
             process_id: Some("pid-0".into()),
             turn_id: "turn-stack".into(),
             started_at_ms: 10,
@@ -3420,7 +3420,7 @@ fn replays_parallel_command_stack_children_as_distinct_command_items() {
             script_path: None,
         }),
         EventMsg::ExecCommandBegin(ExecCommandBeginEvent {
-            call_id: "call-command-stack:1:1".into(),
+            call_id: "cell:exec:1".into(),
             process_id: Some("pid-1".into()),
             turn_id: "turn-stack".into(),
             started_at_ms: 11,
@@ -3433,7 +3433,7 @@ fn replays_parallel_command_stack_children_as_distinct_command_items() {
             script_path: None,
         }),
         EventMsg::ExecCommandEnd(ExecCommandEndEvent {
-            call_id: "call-command-stack:1:1".into(),
+            call_id: "cell:exec:1".into(),
             process_id: Some("pid-1".into()),
             turn_id: "turn-stack".into(),
             completed_at_ms: 20,
@@ -3450,7 +3450,7 @@ fn replays_parallel_command_stack_children_as_distinct_command_items() {
             status: CoreExecCommandStatus::Completed,
         }),
         EventMsg::ExecCommandEnd(ExecCommandEndEvent {
-            call_id: "call-command-stack:1:0".into(),
+            call_id: "cell:exec:0".into(),
             process_id: Some("pid-0".into()),
             turn_id: "turn-stack".into(),
             completed_at_ms: 21,
@@ -3504,12 +3504,12 @@ fn replays_parallel_command_stack_children_as_distinct_command_items() {
         command_items,
         vec![
             (
-                "call-command-stack:1:0",
+                "cell:exec:0",
                 &CommandExecutionStatus::Completed,
                 Some("zero\n"),
             ),
             (
-                "call-command-stack:1:1",
+                "cell:exec:1",
                 &CommandExecutionStatus::Completed,
                 Some("one\n"),
             ),

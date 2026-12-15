@@ -56,7 +56,7 @@ impl BackgroundJobPolicy {
             ),
         };
         format!(
-            "Foreground defaults to {} ms; auto/background have {background}. Deadlines count from process start; explicit timeout_ms overrides every default. Dependencies keep their requested mode's deadline. Auto initially waits {} ms unless yield_time_ms is supplied.",
+            "Foreground defaults to {} ms; auto/background have {background}. Deadlines count from process start; explicit timeout_ms overrides every default. Auto initially waits {} ms unless yield_time_ms is supplied.",
             self.defaults.foreground_timeout.as_millis(),
             self.defaults.auto_yield.as_millis()
         )

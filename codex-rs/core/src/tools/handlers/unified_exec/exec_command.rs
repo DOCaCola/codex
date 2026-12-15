@@ -174,10 +174,9 @@ impl ExecCommandHandler {
         self
     }
 
-    pub(super) fn maybe_persist_local_shell(
+    pub(super) fn requested_local_shell(
         &self,
         args: &mut ExecCommandArgs,
-        session: &crate::session::session::Session,
         environment: &codex_exec_server::Environment,
     ) -> Result<Option<Arc<crate::shell::Shell>>, FunctionCallError> {
         if !self.options.persist_shell_selection || environment.is_remote() {
@@ -189,22 +188,17 @@ impl ExecCommandHandler {
         };
         let shell =
             resolve_requested_shell(requested_shell).map_err(FunctionCallError::RespondToModel)?;
-        session.set_user_shell(shell.clone());
-        session
-            .services
-            .turn_environments
-            .update_local_shell(shell.clone());
         args.shell = None;
         Ok(Some(Arc::new(shell)))
     }
 
     pub(super) fn shell_for_environment(
         &self,
-        session: &crate::session::session::Session,
+        session: &Session,
         turn_environment: &crate::session::turn_context::TurnEnvironment,
     ) -> Arc<crate::shell::Shell> {
         if self.options.persist_shell_selection && !turn_environment.environment().is_remote() {
-            session.user_shell()
+            session.services.turn_environments.local_shell()
         } else {
             turn_environment
                 .shell
@@ -267,8 +261,6 @@ impl ExecCommandHandler {
             tracker,
             call_id,
             payload,
-            exec_command_is_dependency,
-            command_stack,
             ..
         } = invocation;
 
@@ -291,12 +283,10 @@ impl ExecCommandHandler {
         let turn_environment = selected_executor(&environments, &step_context.environments)?;
         let mut parsed =
             ParsedExecCommand::parse(&arguments, &session, &step_context, turn_environment)?;
-        let persistent_shell = self.maybe_persist_local_shell(
-            &mut parsed.args,
-            &session,
-            turn_environment.environment().as_ref(),
-        )?;
+        let persistent_shell =
+            self.requested_local_shell(&mut parsed.args, turn_environment.environment().as_ref())?;
         let shell = persistent_shell
+            .clone()
             .unwrap_or_else(|| self.shell_for_environment(&session, turn_environment));
         maybe_emit_implicit_skill_invocation(
             &session,
@@ -313,7 +303,6 @@ impl ExecCommandHandler {
         let managed = prepared.managed_execution(
             self.background_delivery,
             &session.background_jobs,
-            exec_command_is_dependency,
             execution_mode,
             timeout_ms,
         )?;
@@ -384,7 +373,6 @@ impl ExecCommandHandler {
         let tool_cwd =
             (!prepared.turn_environment.environment().is_remote()).then(|| prepared.cwd.clone());
         let request = ExecCommandRequest {
-            command_stack,
             network: context
                 .step_context
                 .turn
@@ -406,6 +394,14 @@ impl ExecCommandHandler {
         };
         match result {
             Ok(response) => {
+                // Publish only after execution accepts the command. Validation errors,
+                // rejected approvals and cancellations must leave the session unchanged.
+                if let Some(shell) = persistent_shell {
+                    session
+                        .services
+                        .turn_environments
+                        .update_local_shell(Arc::unwrap_or_clone(shell));
+                }
                 let tags = [shell_snapshot_mode_tag(&session)];
                 step_context.session_telemetry.counter(
                     EXEC_COMMAND_INITIAL_OUTPUT_COLLECTION_TOTAL_METRIC,

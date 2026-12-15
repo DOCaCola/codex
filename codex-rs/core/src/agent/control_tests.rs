@@ -1969,8 +1969,6 @@ async fn cold_resume_with_thread_instructions_preserves_lazy_v2_child_inheritanc
                     .to_string(),
                 },
                 native_call: None,
-                command_stack: None,
-                exec_command_is_dependency: false,
                 environments: Default::default(),
             })
             .await

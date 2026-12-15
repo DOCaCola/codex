@@ -9,12 +9,7 @@ fn managed_fragment_bounds_escaped_metadata_and_multibyte_output() {
     let job = JobMetadata {
         job_id: Uuid::new_v4(),
         originating_turn: hostile.clone(),
-        call_id: format!("{hostile}:1:0"),
-        stack: Some(crate::tools::context::CommandStackIdentity {
-            parent_call_id: hostile.clone(),
-            step: 1,
-            index: 0,
-        }),
+        call_id: hostile.clone(),
         item_id: hostile.clone(),
         command: hostile.clone(),
         mode: ExecutionMode::Background,
@@ -46,7 +41,6 @@ fn background_jobs_snapshot_maps_state_delivery_and_deadline() {
         job_id: Uuid::new_v4(),
         originating_turn: "turn".into(),
         call_id: "call".into(),
-        stack: None,
         item_id: "item".into(),
         command: "cmd".into(),
         mode: ExecutionMode::Background,

@@ -198,8 +198,8 @@ pub enum Feature {
     BackgroundJobsIdleContinuation,
     /// Allow unified exec commands to allocate an interactive terminal.
     UnifiedExecTty,
-    /// Expose a single tool that stacks exec_command and apply_patch calls.
-    CommandStack,
+    /// Keep the selected local exec_command shell for subsequent commands in this session.
+    PersistentShellSelection,
     /// Use the bundled hpatch companion as the model-visible patch authoring tool.
     Hpatch,
     /// Removed compatibility flag for the retired patched zsh backend.
@@ -1381,10 +1381,10 @@ pub const FEATURES: &[FeatureSpec] = &[
         default_enabled: true,
     },
     FeatureSpec {
-        id: Feature::CommandStack,
-        key: "command_stack",
-        stage: Stage::UnderDevelopment,
-        default_enabled: false,
+        id: Feature::PersistentShellSelection,
+        key: "persistent_shell_selection",
+        stage: Stage::Stable,
+        default_enabled: true,
     },
     FeatureSpec {
         id: Feature::BackgroundCommandDelivery,

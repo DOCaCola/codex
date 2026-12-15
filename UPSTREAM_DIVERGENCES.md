@@ -51,21 +51,23 @@ maintaining parallel logic or compatibility fallbacks.
 - Remove when: an upstream local build workflow covers the fork companion and local
   output installation.
 
-## Command stack and persistent local shell selection
+## Persistent local shell selection
 
-- Local behavior: `features.command_stack` exposes a direct custom tool through upstream's
-  tool registry, with a private child router for command execution and edits. It remains
-  available alongside code mode when the model supports custom tools.
-- The v0.157.0 merge removes the GPT-5.6 catalog and runtime overrides that disabled
-  Responses Lite and code mode. Model capabilities now follow upstream metadata.
-- Local shell selection updates upstream's mutex-protected environment state and refreshes
-  shell snapshots for future steps while preserving snapshots already captured by running work.
-- The v0.159.0 merge uses upstream's environment configuration for refreshed snapshots
-  and removes the obsolete snapshot receiver from the fork's `Shell` type.
-- Remove when: upstream provides equivalent command batching and persistent shell selection.
-- Local code: `core/src/tools/spec_plan.rs`, `core/src/tools/parallel.rs`,
-  `core/src/tools/handlers/command_stack.rs`, and `core/src/environment_selection.rs`
-  under `codex-rs`.
+- `features.persistent_shell_selection` defaults to `true`. Unified execution
+  uses the selected local shell for future direct and Code Mode calls. Wait
+  for an explicit switch before issuing calls that depend on the new shell.
+  Remote commands and the one-shot executor keep their existing behavior.
+- The environment service owns the active shell and updates future local shell
+  snapshots under the same lock. Running commands retain their captured shell.
+  A switch takes effect when the executor accepts the command. Validation errors
+  and denied commands leave the selection unchanged. Approval checks keep the
+  original configured shell as their local trust reference.
+- Tool orchestration follows upstream `tool_mode` metadata and tool policies.
+  The fork no longer needs a separate batch scheduler or tool router.
+- Remove this divergence when upstream supports persistent local selection.
+- Relevant files include `codex-rs/core/src/environment_selection.rs`,
+  `codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs` and
+  `codex-rs/core/src/tools/spec_plan.rs`.
 
 ## Claude-compatible MCP channels
 
@@ -86,7 +88,7 @@ maintaining parallel logic or compatibility fallbacks.
   values as external context to a running regular turn. Missing or empty
   lists select no events. Other events retain idle delivery. A standalone managed
   foreground command yields its live terminal on notifying input; the
-  process deadline remains in force. Dependency steps still wait for exit.
+  process deadline remains in force.
   Reply tools use normal MCP discovery; one-way channels also receive server
   instructions without requiring a tool catalog.
 - This replaces `surface_notifications`, generic notification context, and
@@ -104,8 +106,7 @@ maintaining parallel logic or compatibility fallbacks.
   completion context; the existing logical turn waits in runtime code, without
   sampling the model merely to check status. Foreground and explicit completion
   waits remain synchronous; interactive commands remain manually supervised.
-- `command_stack` waits for finite dependencies before advancing and observes
-  their exit status. Final-step managed jobs can deliver asynchronously.
+- Managed jobs can deliver asynchronously after a Code Mode cell ends.
   Empty timed reads back off; accepted completions are retained in a bounded,
   session-local cache accessible via `write_stdin`, including remote executors.
 - Lifecycle: reuse the active turn and existing cleanup/interrupt behavior.
@@ -124,15 +125,13 @@ maintaining parallel logic or compatibility fallbacks.
   The delivery-only turn wait limit does not release opted-in jobs.
 - The v0.159.0 merge uses upstream's shared output buffers and sandbox
   attribution while retaining the fork's completion ownership and result cache.
-- Remove when: upstream provides equivalent completion consumption, runtime
-  waiting, and stack dependency semantics.
-- Review stages: gated execution contract; coordinator/context/turn waiting;
-  stack and hook integration; lifecycle/request-count regression tests.
+- Remove when: upstream provides equivalent completion consumption and runtime waiting.
+- Review runtime waiting, Code Mode and hook integration, and tests for the
+  number of model requests before removing the delivery path.
 - Local code: `codex-rs/core/src/unified_exec/managed*.rs`,
   `codex-rs/core/src/context/command_completion.rs`,
   `codex-rs/core/src/context/commands_still_running.rs`, turn teardown in
   `codex-rs/core/src/tasks/mod.rs`, the `background_command_turn_wait_ms` config,
-  `codex-rs/core/src/tools/handlers/command_stack_managed.rs`,
   unified-exec handlers, feature registry, and `core/src/session/turn.rs`.
 
 ## Migration line endings matching the Windows release
@@ -198,7 +197,7 @@ These are intentional features to review on every upstream update, rather than
 session notes or temporary implementation plans:
 
 - Windows Git Bash shell selection and execution integration.
-- `command_stack` grammar, bounded dependency scheduling and managed completion.
+- Automatic completion delivery and session-owned background jobs.
 - Experimental hpatch translation through the native apply-patch permission path;
   its independently maintained source, toolchain and license contract is in
   `third_party/hpatch/README.md` and `source.json`.
@@ -215,7 +214,7 @@ notes are excluded. The original local development branches retain that history.
 - The v0.159.2 merge adopts upstream's shared background process constructor,
   Windows job containment console policy, hook launch fixes, and sandbox refresh
   suppression, alongside the updated Bedrock model catalogs.
-- Fork command batching, completion delivery, and notification behavior continue
+- Fork completion delivery and notification behavior continue
   using the upstream interfaces. The Windows daemon startup default remains
   disabled pending runtime verification of all affected launch paths.
 
@@ -237,7 +236,7 @@ notes are excluded. The original local development branches retain that history.
 
 ## Stable v0.162.0 integration
 
-- Command batching uses upstream stable environment declarations, current shell
+- Unified execution uses upstream stable environment declarations, current shell
   invocation handling, and environment requests that bind thread capability roots.
 - hpatch preserves its translation working directory through upstream patch
   verification; line ending handling follows the current upstream patch engine.
@@ -277,22 +276,14 @@ notes are excluded. The original local development branches retain that history.
 - Local code: `codex-rs/app-server-protocol/src/protocol/v2/codexdc.rs`,
   `codex-rs/app-server/src/request_processors/codexdc_processor.rs`.
 
-## Managed command-stack completion and retention contract
+## Managed command result retention
 
-- Added: 2026-10-07.
-- Local behavior: running stack results carry `running: true` and `success: null`;
-  they are neither completed successes nor failures that block later operations.
-  Child execution events keep their normal running/completed lifecycle.
-- Earlier finite stack steps wait for completion without an implicit deadline.
-  Explicit `timeout_ms` still applies; ordinary foreground commands retain the
-  existing 300-second default. Dependency policy is internal call state.
 - At the 64-result retention threshold, reservation and consumption/delivery
   sweep every eligible retired record. Live and unconsumed jobs remain protected;
   the existing admission capacity and error remain unchanged.
-- Remove when: upstream provides equivalent stack dependency and managed result
-  retention semantics.
-- Local code: `core/src/tools/handlers/command_stack*`, unified-exec handlers,
-  and `core/src/unified_exec/{managed,managed_delivery,oneshot,process_manager}.rs`.
+- Remove this divergence when upstream offers equivalent result retention.
+- See the unified execution handlers and
+  `core/src/unified_exec/{managed,managed_delivery,oneshot,process_manager}.rs`.
 
 ## Optional background job metadata
 
@@ -300,8 +291,7 @@ notes are excluded. The original local development branches retain that history.
 - `[features] background_jobs = true` enables the under-development feature
   (default false) and implies `background_command_delivery`, through feature
   dependency normalization. Setting only `background_jobs` is sufficient.
-- Delivery owns stack correctness, dependency waits, cache eviction, and hook
-  attribution. Running stack reporting applies only with delivery enabled.
+- Delivery owns completion waits, cache eviction, and hook attribution.
 - `background_jobs` gates richer bounded completion fragments and future job
   listing/continuation/client features. With it off, completion fragment bytes
   retain the existing delivery contract. Internal job metadata may still exist.
@@ -419,7 +409,7 @@ notes are excluded. The original local development branches retain that history.
 - Class, feature capability and defaults are captured per session. Interactive
   auto/background has no deadline; explicit model timeout overrides all defaults.
   Enabled deadlines use the existing termination path from the adopted process
-  start timestamp, including foreground and requested-mode stack dependencies.
+  start timestamp, including foreground commands.
 - Only the configured default auto wait (yield omitted, flag on) bypasses the
   legacy Windows floor and yield clamp. Explicit model yields keep the legacy
   clamp on either flag setting. Off retains its defaults and foreground literal.
@@ -485,8 +475,6 @@ notes are excluded. The original local development branches retain that history.
 ## Stable v0.163.0 integration
 
 - Read-only tool parallelism follows upstream's per-tool scheduling flags.
-  `command_stack` retains its exclusive outer dispatch and bounded, independent
-  child scheduling; patches and dependent steps retain their ordering.
 - Persistent local shell selection now uses upstream's standard shell executor.
   The retired patched-zsh backend and packaged zsh resources are removed.
 - Managed command completion adopts upstream's remote output-drain policy and
@@ -522,8 +510,6 @@ notes are excluded. The original local development branches retain that history.
 - Persistent shell selection follows upstream's separate active and configured
   environment bindings. Selecting a local shell refreshes both views while
   preserving snapshots already captured by running commands and owner configuration.
-- Command batching retains hidden child tools and managed completion semantics with
-  upstream's stable tool declarations, readiness checks, and shell/login parameters.
 - Claude channels retain one-way server startup without a tools capability alongside
   upstream EMA authentication and tool catalog metadata.
 - Runtime completion notices and channel context use upstream typed content items;
@@ -548,9 +534,9 @@ notes are excluded. The original local development branches retain that history.
 
 ## Stable v0.166.0 integration
 
-- Command batching and finite completion use upstream prepared execution requests,
-  shared head/tail output capture, and direct-tool timing. Persistent shell selection
-  is applied before preparation and preserves captured environment snapshots.
+- Finite completion uses upstream prepared execution requests,
+  shared head/tail output capture, and direct-tool timing. Codex resolves the shell
+  before preparation and preserves captured environment snapshots.
 - hpatch keeps translator working directories and original permission-hook inputs
   through upstream prepared patch requests and the shared approval path.
 - Claude channels coexist with upstream MCP startup/reconnect changes. Their
@@ -584,10 +570,9 @@ notes are excluded. The original local development branches retain that history.
 
 ## Stable v0.167.0 integration
 
-- Command batching, persistent shell selection, finite delivery and opted-in
+- Persistent shell selection, finite delivery and opted-in
   background jobs use upstream's native-call evidence and extracted PreToolUse
-  dispatch. Synthetic stack child calls have no independent native-call evidence;
-  translated hpatch calls retain the original invocation and permission hooks.
+  dispatch. Translated hpatch calls retain the original invocation and permission hooks.
 - Direct Guardian review of recorded commands uses the captured environment's
   shell without changing the session's persistent shell selection. Upstream
   native evidence, hook rewrites, human-approval requirements and elastic context
@@ -616,7 +601,7 @@ notes are excluded. The original local development branches retain that history.
   `incremental_tools_legacy`. Other regular Responses routes retain their normal
   tool layout. Hosted web search remains in top-level request configuration.
 - World-state and remote compaction follow upstream's shared route selection.
-  Command-stack declarations and session-owned background completion continue
+  Session-owned background completion continues
   through the existing tool router and sampling boundaries.
 - New regular-Responses scenario snapshots use the existing fork tool-description
   hashes (persistent shell guidance and spawn-model truncation disclosure), matching
@@ -679,7 +664,7 @@ notes are excluded. The original local development branches retain that history.
   session passes its continuation policy through upstream's shared turn loop.
 - MCP channels keep their session-owned callbacks and startup without tools.
   Apps discovery uses upstream's shared, scope-aware catalog and timeout.
-- Command stack shell selection uses upstream's command handler options, and
+- Persistent shell selection uses upstream's command handler options, and
   hpatch uses upstream's wrapped sandbox command while resolving its executor
   companion for both native and sandboxed runs.
 - The fork workflow uses upstream Rust 1.99.1 with `macos-26` for both installer
@@ -692,8 +677,7 @@ notes are excluded. The original local development branches retain that history.
 
 - Background command completion participates in upstream's turn checkpoint.
   Aborted turns release parked commands after upstream's graceful join.
-- Command stack dispatch retains its selected tool router and uses upstream's
-  tool timing attribution. hpatch passes its companion through the executor's
+- hpatch passes its companion through the executor's
   sandbox executable configuration.
 - The fork's `fast-release` profile and `macos-26` workflow remain in use.
   The workspace version is `0.172.0-doca.1`.
@@ -716,8 +700,7 @@ notes are excluded. The original local development branches retain that history.
 
 - Managed commands use upstream's cancellable startup, terminal publication,
   and separate approval pauses for results and execution deadlines. Foreground
-  jobs can still yield on fresh input, and command stack dependencies wait for
-  completion. Worker self-stop can deliver ready results without parking.
+  jobs can still yield on fresh input. Worker self-stop can deliver ready results without parking.
 - Ordered channel intake composes with the upstream MCP session-expiry
   transport. Per-server channel registrations retain initialized stdio, and
   ordinary servers follow upstream discovery and authentication.
@@ -729,11 +712,10 @@ notes are excluded. The original local development branches retain that history.
 ## Stable v0.176.0 integration
 
 - Managed commands use upstream's owned resumable execution and terminal
-  publication paths. Foreground commands and command stack dependencies retain
-  their fork wait modes.
+  publication paths. Foreground commands retain their fork wait mode.
 - `codex exec` keeps fork background continuations while adopting upstream's
   output writer, cloud turn filtering, and cancellation handling.
-- Command stack and `hpatch` use upstream's tool planning and patch verification.
+- `hpatch` uses upstream's tool planning and patch verification.
   MCP channel registration keeps ordered stdio delivery alongside upstream's
   connection authentication and negotiation.
 - Upstream freezes the legacy `-c` override vocabulary. Set fork-specific
@@ -742,8 +724,6 @@ notes are excluded. The original local development branches retain that history.
 
 ## Stable v0.177.1 integration
 
-- Command stack child calls use the fork's tool router for admission and
-  dispatch, with upstream's session-aware tool-call recording.
 - Tool plans retain fork background job settings and apply upstream's
   per-step tool policy restrictions.
 - The workspace version is `0.177.1-doca`.

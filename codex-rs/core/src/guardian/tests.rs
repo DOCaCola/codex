@@ -2735,8 +2735,6 @@ async fn guardian_review_retries_two_parse_failures_then_approves() -> anyhow::R
         .remove("encrypted_content");
     expected["arguments"] = serde_json::json!(r#"{"target":"/root","message":"opaque-message"}"#);
     let invocation = crate::tools::context::ToolInvocation {
-        command_stack: None,
-        exec_command_is_dependency: false,
         session: Arc::clone(&session),
         step_context: crate::session::step_context::StepContext::for_test(Arc::clone(&turn)),
         turn,

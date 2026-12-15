@@ -111,7 +111,6 @@ impl UnifiedExecContext {
 
 #[derive(Debug)]
 pub(crate) struct ExecCommandRequest {
-    pub command_stack: Option<crate::tools::context::CommandStackIdentity>,
     pub prepared: PreparedExecCommand,
     pub managed: Option<managed::Execution>,
     pub process_id: i32,

@@ -28,7 +28,6 @@ use crate::tools::registry::RegisteredTool;
 use crate::tools::registry::ToolArgumentDiffConsumer;
 use crate::tools::router::ToolCall;
 use crate::tools::router::ToolCallSource;
-use crate::tools::router::ToolRouter;
 use codex_analytics::IncompleteReason;
 use codex_analytics::IncompleteReason::Unclassified;
 use codex_analytics::IncompleteReason::UnsupportedOperation;
@@ -57,8 +56,6 @@ pub(crate) struct ToolCallRuntime {
     // Tool calls may run later, so retain the step whose tool list advertised them.
     pub(crate) step_context: Arc<StepContext>,
     tracker: SharedTurnDiffTracker,
-    tool_router: Option<Arc<ToolRouter>>,
-
     parallel_execution: Arc<RwLock<()>>,
     timing: Option<DirectToolTiming>,
 }
@@ -123,36 +120,18 @@ impl ToolCallRuntime {
             session,
             step_context,
             tracker,
-            tool_router: None,
-
             parallel_execution: Arc::new(RwLock::new(())),
             timing,
         }
-    }
-
-    pub(crate) fn new_with_router(
-        session: Arc<Session>,
-        step_context: Arc<StepContext>,
-        tracker: SharedTurnDiffTracker,
-        tool_router: Arc<ToolRouter>,
-    ) -> Self {
-        Self {
-            tool_router: Some(tool_router),
-            ..Self::new(session, step_context, tracker)
-        }
-    }
-
-    fn tool_router(&self) -> &Arc<ToolRouter> {
-        self.tool_router
-            .as_ref()
-            .unwrap_or(&self.step_context.tool_router)
     }
 
     pub(crate) fn create_diff_consumer(
         &self,
         tool_name: &codex_tools::ToolName,
     ) -> Option<Box<dyn ToolArgumentDiffConsumer>> {
-        self.tool_router().create_diff_consumer(tool_name)
+        self.step_context
+            .tool_router
+            .create_diff_consumer(tool_name)
     }
 
     #[instrument(level = "trace", skip_all)]
@@ -224,8 +203,7 @@ impl ToolCallRuntime {
         {
             return Either::Left(std::future::ready(Err(err)));
         }
-        let router = self.tool_router();
-        let registered_tool = router.registered_tool(&call.tool_name);
+        let registered_tool = step_context.tool_router.registered_tool(&call.tool_name);
         let message_admission = super::user_messaging::admit_code_mode_send(
             &self.session,
             &source,
@@ -238,6 +216,7 @@ impl ToolCallRuntime {
             &source,
             &step_context,
         );
+        let router = &step_context.tool_router;
         let supports_parallel = router.tool_supports_parallel(&call);
         let tool_runtime = registered_tool.map(|tool| Arc::clone(&tool.runtime));
         let finishes_on_cancellation = tool_runtime

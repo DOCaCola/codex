@@ -1034,10 +1034,6 @@ impl Session {
                 .clone()
                 .or_else(|| conversation_history.get_base_instructions().map(|s| s.text))
                 .unwrap_or_else(|| render_model_instructions(&model_info)),
-            crate::tools::command_stack_available(
-                config.features.enabled(Feature::CommandStack),
-                &model_info,
-            ),
             config.features.enabled(Feature::Hpatch),
         );
 
@@ -6616,11 +6612,7 @@ impl Session {
     }
 
     pub(crate) fn user_shell(&self) -> Arc<shell::Shell> {
-        self.services.user_shell.load_full()
-    }
-
-    pub(crate) fn set_user_shell(&self, user_shell: shell::Shell) {
-        self.services.user_shell.store(Arc::new(user_shell));
+        Arc::clone(&self.services.user_shell)
     }
 
     pub(crate) async fn current_rollout_path(&self) -> anyhow::Result<Option<PathBuf>> {

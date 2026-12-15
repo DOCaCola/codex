@@ -4,7 +4,7 @@ use codex_tools::ToolSpec;
 
 const HPATCH_LARK_GRAMMAR: &str = include_str!("hpatch.lark");
 
-pub(crate) const HPATCH_SELECTOR_GUIDANCE: &str = "`tsel FROM_LINE \"TEXT\" [COUNT]` is an exact plain-text search on one logical line. Start `FROM_LINE` at or before the intended match and use stable text without leading indentation; verify short or repeated fragments with `rg -nF`. Use `rsel START:END` for complete lines, multiline regions, or indentation-sensitive edits. `type <<PATCH` writes literal file text: use real lines and do not JSON-escape quotes or newlines. The first `in` freezes the baseline; selectors use it until `commit`, which is needed only when later selectors target earlier edits. Rejection changes nothing.";
+const HPATCH_SELECTOR_GUIDANCE: &str = "`tsel FROM_LINE \"TEXT\" [COUNT]` is an exact plain-text search on one logical line. Start `FROM_LINE` at or before the intended match and use stable text without leading indentation; verify short or repeated fragments with `rg -nF`. Use `rsel START:END` for complete lines, multiline regions, or indentation-sensitive edits. `type <<PATCH` writes literal file text: use real lines and do not JSON-escape quotes or newlines. The first `in` freezes the baseline; selectors use it until `commit`, which is needed only when later selectors target earlier edits. Rejection changes nothing.";
 
 fn configured_hpatch_grammar(include_environment_id: bool) -> String {
     if include_environment_id {
@@ -14,13 +14,6 @@ fn configured_hpatch_grammar(include_environment_id: bool) -> String {
             .replace("environment_id? ", "")
             .replace("environment_id: \"*** Environment ID: \" PATH NL\n", "")
     }
-}
-
-pub(crate) fn hpatch_lark_rules(include_environment_id: bool) -> String {
-    configured_hpatch_grammar(include_environment_id)
-        .split_once('\n')
-        .map(|(_, rules)| rules.to_string())
-        .expect("hpatch grammar must start with a start rule")
 }
 
 pub(crate) fn create_hpatch_freeform_tool(include_environment_id: bool) -> ToolSpec {

@@ -1,6 +1,6 @@
 //! Behavioral coverage: unchanged jobs cause no inference, completion resumes
 //! the same logical turn, cleanup revokes delivery, foreground stays synchronous,
-//! and stack dependencies wait for exit rather than an initial yielded handle.
+//! and Code Mode can explicitly consume a result exactly once.
 #![allow(clippy::unwrap_used)]
 
 use super::*;
@@ -41,7 +41,6 @@ async fn managed_harness() -> Result<TestCodexHarness> {
                 .features
                 .enable(Feature::BackgroundCommandDelivery)
                 .unwrap();
-            config.features.disable(Feature::CommandStack).unwrap();
             config.features.disable(Feature::CodeMode).unwrap();
         },
     ))
@@ -310,7 +309,6 @@ async fn background_delivery_turn_wait_limit_releases_running_commands() -> Resu
                 .features
                 .enable(Feature::BackgroundCommandDelivery)
                 .unwrap();
-            config.features.disable(Feature::CommandStack).unwrap();
             config.features.disable(Feature::CodeMode).unwrap();
             config.background_command_turn_wait = Duration::from_millis(500);
         }),
@@ -352,63 +350,6 @@ async fn background_delivery_turn_wait_limit_releases_running_commands() -> Resu
     let input = log.last_request().unwrap().body_json()["input"].to_string();
     assert_eq!(input.matches("<commands_still_running>").count(), 1);
     assert!(input.contains("session 1000"), "{input}");
-    assert!(!input.contains("<command_completion>"));
-    Ok(())
-}
-
-#[test_case::test_case("gpt-5.5"; "direct")]
-#[test_case::test_case("gpt-5.6-sol"; "responses_lite_code_mode")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn background_delivery_stack_waits_for_dependencies_without_duplicate_delivery(
-    model: &str,
-) -> Result<()> {
-    skip_if_no_network!(Ok(()));
-    let harness = TestCodexHarness::with_auto_env_builder(
-        test_codex().with_model(model).with_config(|config| {
-            config.features.enable(Feature::UnifiedExec).unwrap();
-            config
-                .features
-                .enable(Feature::BackgroundCommandDelivery)
-                .unwrap();
-            config.features.enable(Feature::CommandStack).unwrap();
-            config.features.disable(Feature::CodeMode).unwrap();
-        }),
-    )
-    .await?;
-    let stack = format!(
-        "exec_command\n{}\nend\nexec_command step=2\n{}\nend",
-        json!({"cmd": gated_command(), "execution_mode": "background", "timeout_ms": 30000}),
-        json!({"cmd": "echo dependent-marker", "execution_mode": "foreground"}),
-    );
-    let log = mount_sse_sequence(
-        harness.server(),
-        vec![
-            sse(vec![
-                ev_custom_tool_call("stack", "command_stack", &stack),
-                ev_completed("r1"),
-            ]),
-            sse(vec![
-                ev_assistant_message("done", "finished"),
-                ev_completed("r2"),
-            ]),
-        ],
-    )
-    .await;
-    submit_unified_exec_turn(harness.test(), "run", PermissionProfile::Disabled).await?;
-    wait_for_event(&harness.test().codex, |event| {
-        matches!(event, EventMsg::ExecCommandBegin(_))
-    })
-    .await;
-    assert_eq!(log.requests().len(), 1);
-    harness.write_file("release", "go").await?;
-    wait_for_event(&harness.test().codex, |event| {
-        matches!(event, EventMsg::TurnComplete(_))
-    })
-    .await;
-    assert_eq!(log.requests().len(), 2);
-    let input = log.last_request().unwrap().body_json()["input"].to_string();
-    assert!(input.contains("completed-marker"));
-    assert!(input.contains("dependent-marker"));
     assert!(!input.contains("<command_completion>"));
     Ok(())
 }
@@ -460,7 +401,6 @@ async fn background_delivery_manual_modes_do_not_park(enabled: bool) -> Result<(
         TestCodexHarness::with_auto_env_builder(test_codex().with_model("gpt-5.5").with_config(
             move |config| {
                 config.features.enable(Feature::UnifiedExec).unwrap();
-                config.features.disable(Feature::CommandStack).unwrap();
                 config.features.disable(Feature::CodeMode).unwrap();
                 if enabled {
                     config
@@ -528,72 +468,70 @@ async fn background_delivery_manual_modes_do_not_park(enabled: bool) -> Result<(
     Ok(())
 }
 
-#[test_case::test_case(false; "stop")]
-#[test_case::test_case(true; "continues_on_failure")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn background_delivery_stack_observes_exit_status(continue_on_failure: bool) -> Result<()> {
+async fn model_selected_code_mode_delivers_after_the_cell_finishes() -> Result<()> {
     skip_if_no_network!(Ok(()));
     let harness = TestCodexHarness::with_auto_env_builder(
-        test_codex().with_model("gpt-5.5").with_config(|config| {
-            config.features.enable(Feature::UnifiedExec).unwrap();
-            config
-                .features
-                .enable(Feature::BackgroundCommandDelivery)
-                .unwrap();
-            config.features.enable(Feature::CommandStack).unwrap();
-            config.features.disable(Feature::CodeMode).unwrap();
-        }),
+        test_codex()
+            .with_model("gpt-5.6-sol")
+            .with_config(|config| {
+                config.features.enable(Feature::UnifiedExec).unwrap();
+                config.features.enable(Feature::BackgroundJobs).unwrap();
+            }),
     )
     .await?;
-    let modifier = if continue_on_failure {
-        " continue_on_failure"
-    } else {
-        ""
-    };
-    let stack = format!(
-        "exec_command{modifier}\n{{\"cmd\":\"exit 7\"}}\nend\nexec_command step=2\n{{\"cmd\":\"echo dependent-marker\",\"execution_mode\":\"foreground\"}}\nend",
-    );
+    let args = json!({"cmd": gated_command(), "execution_mode": "background", "timeout_ms": 30000});
+    let code = format!("text((await tools.exec_command({args})).session_id);");
     let log = mount_sse_sequence(
         harness.server(),
         vec![
             sse(vec![
-                ev_custom_tool_call("stack", "command_stack", &stack),
-                ev_completed("r1"),
+                ev_custom_tool_call("cell", "exec", &code),
+                ev_completed("launch"),
+            ]),
+            sse(vec![
+                ev_assistant_message("wait", "cell finished"),
+                ev_completed("wait"),
             ]),
             sse(vec![
                 ev_assistant_message("done", "finished"),
-                ev_completed("r2"),
+                ev_completed("done"),
             ]),
         ],
     )
     .await;
     submit_unified_exec_turn(harness.test(), "run", PermissionProfile::Disabled).await?;
     wait_for_event(&harness.test().codex, |event| {
+        matches!(event, EventMsg::AgentMessage(message) if message.message == "cell finished")
+    }).await;
+    assert_eq!(harness.test().codex.list_background_jobs().await?.len(), 1);
+    harness.write_file("release", "go").await?;
+    wait_for_event(&harness.test().codex, |event| {
         matches!(event, EventMsg::TurnComplete(_))
     })
     .await;
-    let output = log.last_request().unwrap().custom_tool_call_output("stack")["output"].to_string();
-    assert!(output.contains("Process exited with code 7"), "{output}");
-    assert_eq!(output.contains("dependent-marker"), continue_on_failure);
-    assert_eq!(log.requests().len(), 2);
+    assert_eq!(log.requests().len(), 3);
+    let input = log.last_request().unwrap().body_json()["input"].to_string();
+    assert_eq!(input.matches("<command_completion>").count(), 1);
+    assert!(input.contains("completed-marker"));
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn background_delivery_code_mode_completion_wait_consumes_once() -> Result<()> {
     skip_if_no_network!(Ok(()));
-    let harness = TestCodexHarness::with_auto_env_builder(
-        test_codex().with_model("gpt-5.5").with_config(|config| {
-            config.features.enable(Feature::UnifiedExec).unwrap();
-            config
-                .features
-                .enable(Feature::BackgroundCommandDelivery)
-                .unwrap();
-            config.features.enable(Feature::CodeMode).unwrap();
-            config.features.disable(Feature::CommandStack).unwrap();
-        }),
-    )
-    .await?;
+    let harness =
+        TestCodexHarness::with_auto_env_builder(test_codex().with_model("gpt-5.5").with_config(
+            move |config| {
+                config.features.enable(Feature::UnifiedExec).unwrap();
+                config
+                    .features
+                    .enable(Feature::BackgroundCommandDelivery)
+                    .unwrap();
+                config.features.enable(Feature::CodeMode).unwrap();
+            },
+        ))
+        .await?;
     let args = json!({"cmd": gated_command(), "execution_mode": "background", "timeout_ms": 30000});
     let code = format!(
         "const job = await tools.exec_command({args});\n\

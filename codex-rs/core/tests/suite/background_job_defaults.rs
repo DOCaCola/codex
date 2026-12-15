@@ -1,9 +1,8 @@
-//! Real managed deadlines and requested dependency semantics.
+//! Managed deadlines for foreground, automatic and background commands.
 use super::*;
 use codex_core::CodexThread;
 use codex_core::StartThreadOptions;
 use codex_core::background_jobs::BackgroundJob;
-use codex_core::background_jobs::BackgroundJobMode;
 use codex_core::background_jobs::BackgroundJobState;
 use codex_protocol::protocol::InternalSessionSource;
 use codex_protocol::protocol::SessionSource;
@@ -14,7 +13,6 @@ use std::sync::Arc;
 async fn policy_harness(
     source: SessionSource,
     enabled: bool,
-    stack: bool,
 ) -> Result<(TestCodexHarness, Arc<CodexThread>)> {
     let harness =
         TestCodexHarness::with_auto_env_builder(test_codex().with_model("gpt-5.5").with_config(
@@ -31,10 +29,6 @@ async fn policy_harness(
                 config
                     .features
                     .disable(Feature::BackgroundJobsIdleContinuation)
-                    .unwrap();
-                config
-                    .features
-                    .set_enabled(Feature::CommandStack, stack)
                     .unwrap();
                 config.features.disable(Feature::CodeMode).unwrap();
                 config.background_jobs = codex_config::BackgroundJobsConfigToml::default()
@@ -118,7 +112,7 @@ async fn background_defaults_preserve_host_class_and_explicit_precedence(
 ) -> Result<()> {
     skip_if_no_network!(Ok(()));
     let unattended = source == SessionSource::Exec;
-    let (harness, thread) = policy_harness(source, /*enabled*/ true, /*stack*/ false).await?;
+    let (harness, thread) = policy_harness(source, /*enabled*/ true).await?;
     let mut args = json!({"cmd": gated_command(), "execution_mode": mode});
     if let Some(timeout) = explicit {
         args["timeout_ms"] = json!(timeout);
@@ -192,7 +186,7 @@ async fn background_defaults_preserve_host_class_and_explicit_precedence(
 #[tokio::test]
 async fn background_foreground_default_is_gated(enabled: bool) -> Result<()> {
     skip_if_no_network!(Ok(()));
-    let (harness, thread) = policy_harness(SessionSource::Exec, enabled, /*stack*/ false).await?;
+    let (harness, thread) = policy_harness(SessionSource::Exec, enabled).await?;
     let log = mount_sse_sequence(
         harness.server(),
         vec![
@@ -246,75 +240,12 @@ async fn background_foreground_default_is_gated(enabled: bool) -> Result<()> {
     Ok(())
 }
 
-#[test_case::test_case("background", BackgroundJobMode::Background, 30_000)]
-#[test_case::test_case("foreground", BackgroundJobMode::Foreground, 1000)]
-#[tokio::test]
-async fn background_stack_dependency_preserves_requested_mode_deadline(
-    mode: &str,
-    expected_mode: BackgroundJobMode,
-    deadline_ms: i64,
-) -> Result<()> {
-    skip_if_no_network!(Ok(()));
-    let (harness, thread) = policy_harness(
-        SessionSource::Exec,
-        /*enabled*/ true,
-        /*stack*/ true,
-    )
-    .await?;
-    let stack = format!(
-        "exec_command\n{}\nend\nexec_command step=2\n{}\nend",
-        json!({"cmd": gated_command(), "execution_mode": mode}),
-        json!({"cmd": "echo should-not-run"})
-    );
-    let log = mount_sse_sequence(
-        harness.server(),
-        vec![
-            sse(vec![
-                ev_custom_tool_call("stack", "command_stack", &stack),
-                ev_completed("launch"),
-            ]),
-            sse(vec![
-                ev_assistant_message("done", "finished"),
-                ev_completed("done"),
-            ]),
-        ],
-    )
-    .await;
-    policy_submit(&harness, &thread).await?;
-    let before = registered_job(&thread).await?;
-    assert_eq!(
-        (
-            before.mode,
-            before
-                .deadline_at_ms
-                .map(|deadline| deadline - before.started_at_ms)
-        ),
-        (expected_mode, Some(deadline_ms))
-    );
-    advance_job_time().await;
-    wait_for_event(&thread, |event| matches!(event, EventMsg::TurnComplete(_))).await;
-    assert_eq!(
-        registered_job(&thread).await?.state,
-        BackgroundJobState::TimedOut
-    );
-    let output = log.last_request().unwrap().custom_tool_call_output("stack");
-    let result: Value = serde_json::from_str(output["output"].as_str().unwrap())?;
-    assert_eq!(result["stopped"], true);
-    assert_eq!(result["results"].as_array().unwrap().len(), 1);
-    Ok(())
-}
-
 #[test_case::test_case(false; "spawned_subagent")]
 #[test_case::test_case(true; "internal_owner")]
 #[tokio::test]
 async fn background_child_inherits_unattended_owner(internal: bool) -> Result<()> {
     skip_if_no_network!(Ok(()));
-    let (harness, owner) = policy_harness(
-        SessionSource::Exec,
-        /*enabled*/ true,
-        /*stack*/ false,
-    )
-    .await?;
+    let (harness, owner) = policy_harness(SessionSource::Exec, /*enabled*/ true).await?;
     let test = harness.test();
     let options = StartThreadOptions {
         session_source: Some(if internal {

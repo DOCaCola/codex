@@ -29,8 +29,7 @@ async fn interrupted_job(
         .with_sandbox_mode("danger-full-access")
         .with_root_config(&format!("thread_unload_delay_secs = {UNLOAD_DELAY}"))
         .enable_feature(Feature::BackgroundCommandDelivery)
-        .disable_feature(Feature::CodeMode)
-        .disable_feature(Feature::CommandStack);
+        .disable_feature(Feature::CodeMode);
     let config = if enabled {
         config.enable_feature(Feature::BackgroundJobs)
     } else {
