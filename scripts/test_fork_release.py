@@ -51,7 +51,7 @@ class ForkReleaseTest(unittest.TestCase):
             ("darwin", "arm64", "aarch64-apple-darwin", "", ".tar.gz"),
         ]:
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
+                root = Path(temp).resolve()
                 migration = root / "codex-rs/state/migrations/1.sql"
                 migration.parent.mkdir(parents=True)
                 migration.write_bytes(b"SELECT 1;\r\n")

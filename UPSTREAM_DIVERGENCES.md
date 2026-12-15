@@ -754,4 +754,4 @@ notes are excluded. The original local development branches retain that history.
 - Request snapshots normalize the exact persistent shell help text alongside
   platform-specific shell guidance. The Code Mode integration test exercises
   the fork default and uses a later command's output to write a patch.
-- The workspace version is `0.178.0-doca`.
+- The workspace version is `0.178.0-doca.1`.
