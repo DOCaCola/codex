@@ -19,6 +19,7 @@ use codex_tools::ToolName;
 use codex_tools::ToolSpec;
 use serde::Deserialize;
 
+use super::super::shell_spec::ShellToolContext;
 use super::super::shell_spec::create_write_stdin_tool;
 use super::post_unified_exec_tool_use_payload;
 
@@ -50,17 +51,23 @@ pub struct WriteStdinHandler {
     pub(crate) background_delivery: bool,
 }
 
+impl WriteStdinHandler {
+    fn spec_for(&self, context: ShellToolContext) -> ToolSpec {
+        let mut spec = create_write_stdin_tool(context);
+        if self.background_delivery {
+            super::managed_spec::configure_wait(&mut spec);
+        }
+        spec
+    }
+}
+
 impl ToolExecutor<ToolInvocation> for WriteStdinHandler {
     fn tool_name(&self) -> ToolName {
         ToolName::plain("write_stdin")
     }
 
     fn spec(&self) -> ToolSpec {
-        let mut spec = create_write_stdin_tool();
-        if self.background_delivery {
-            super::managed_spec::configure_wait(&mut spec);
-        }
-        spec
+        self.spec_for(ShellToolContext::Direct)
     }
 
     fn supports_parallel_tool_calls(&self) -> bool {
@@ -155,6 +162,10 @@ impl WriteStdinHandler {
 }
 
 impl CoreToolRuntime for WriteStdinHandler {
+    fn code_mode_spec(&self) -> Option<ToolSpec> {
+        Some(self.spec_for(ShellToolContext::CodeMode))
+    }
+
     fn live_environment_resolver(&self) -> Option<LiveEnvironmentResolver> {
         Some(super::terminal_session_for_input)
     }

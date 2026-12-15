@@ -37,13 +37,22 @@ impl BackgroundWait {
         }
     }
 
-    pub(crate) fn adopt(&mut self, notification: &ServerNotification, primary: &str) -> bool {
+    pub(crate) fn has_completed(&self, id: &str) -> bool {
+        self.completed.contains(id)
+    }
+
+    pub(crate) fn adopt(
+        &mut self,
+        notification: &ServerNotification,
+        primary: &str,
+        awaiting_goal: bool,
+    ) -> bool {
         if let ServerNotification::TurnStarted(start) = notification
-            && self.enabled
+            && (self.enabled || awaiting_goal)
             && !self.interrupted
             && self.current.is_none()
             && start.thread_id == primary
-            && !self.completed.contains(&start.turn.id)
+            && !self.has_completed(&start.turn.id)
         {
             self.current = Some(start.turn.id.clone());
             self.observed_turn = self.current.clone();
@@ -91,6 +100,16 @@ impl BackgroundWait {
                 || (!self.pending
                     && !self.server_active
                     && self.observed_turn == self.last_completed))
+    }
+
+    // While a goal is between turns the remote server still targets the last
+    // completed turn. An idle background-only wait has no turn to interrupt.
+    pub(crate) fn interrupt_target(&self, awaiting_goal: bool) -> Option<&str> {
+        if awaiting_goal {
+            self.last_completed.as_deref()
+        } else {
+            self.current.as_deref()
+        }
     }
 
     pub(crate) fn interrupt(&mut self) {

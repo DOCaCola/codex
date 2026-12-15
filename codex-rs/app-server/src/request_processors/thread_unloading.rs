@@ -1,19 +1,96 @@
 //! Existing subscriber/idle unload countdown, including opted-in registry work.
 use super::thread_lifecycle::ListenerTaskContext;
 use super::*;
+use crate::thread_state::SubscriptionState;
+use codex_core::ThreadEvictionPolicy;
+use tokio::time::Instant;
+
+// The active listener watches retaining subscriptions. After shutdown the relay
+// watches all notification recipients, including passive observers.
+pub(super) struct UnloadSchedule {
+    delay: Duration,
+    subscribers: watch::Receiver<(SubscriptionState, Instant)>,
+    relay_only: bool,
+    has_background_work: bool,
+    thread_status_rx: watch::Receiver<ThreadStatus>,
+    is_active: (bool, Instant),
+}
+
+impl UnloadSchedule {
+    pub(super) fn new(
+        delay: Duration,
+        subscribers: watch::Receiver<(SubscriptionState, Instant)>,
+        thread_status_rx: watch::Receiver<ThreadStatus>,
+    ) -> Self {
+        let is_active = (
+            matches!(*thread_status_rx.borrow(), ThreadStatus::Active { .. }),
+            Instant::now(),
+        );
+        Self {
+            delay,
+            subscribers,
+            relay_only: false,
+            has_background_work: false,
+            thread_status_rx,
+            is_active,
+        }
+    }
+
+    pub(super) fn set_background_work(&mut self, pending: bool) {
+        self.has_background_work = pending;
+        self.sync_activity();
+    }
+
+    fn sync_activity(&mut self) {
+        let is_active = self.has_background_work
+            || matches!(*self.thread_status_rx.borrow(), ThreadStatus::Active { .. });
+        if self.is_active.0 != is_active {
+            self.is_active = (is_active, Instant::now());
+        }
+    }
+
+    pub(super) fn unloading_target(&mut self) -> Option<(Instant, ThreadEvictionPolicy)> {
+        self.sync_activity();
+        if self.is_active.0 {
+            return None;
+        }
+        let (state, since) = *self.subscribers.borrow();
+        let policy = match state {
+            SubscriptionState::Owned => return None,
+            SubscriptionState::Observed if self.relay_only => return None,
+            SubscriptionState::Observed => ThreadEvictionPolicy::PreserveSessionState,
+            SubscriptionState::Unsubscribed => ThreadEvictionPolicy::Standard,
+        };
+        Some((since.max(self.is_active.1).checked_add(self.delay)?, policy))
+    }
+
+    pub(super) fn due_policy(&mut self) -> Option<ThreadEvictionPolicy> {
+        let (target, policy) = self.unloading_target()?;
+        (target <= Instant::now()).then_some(policy)
+    }
+
+    pub(super) fn note_thread_activity_observed(&mut self) {
+        if !self.is_active.0 {
+            // A zero delay still needs backoff when a live resource prevents eviction.
+            let backoff = Duration::from_secs(/*secs*/ 1).saturating_sub(self.delay);
+            self.is_active = (false, Instant::now() + backoff);
+        }
+    }
+
+    pub(super) fn start_relay(&mut self) {
+        self.relay_only = true;
+        self.has_background_work = false;
+        self.is_active = (false, Instant::now());
+    }
+}
 
 pub(super) struct UnloadingState {
     conversation: std::sync::Weak<CodexThread>,
     thread_id: ThreadId,
     outgoing: Arc<OutgoingMessageSender>,
     thread_state_manager: ThreadStateManager,
-    has_background_work: bool,
+    pub(super) schedule: UnloadSchedule,
     job_timers: Vec<codex_app_server_protocol::CodexdcBackgroundJobTimer>,
-    delay: Duration,
-    has_subscribers_rx: watch::Receiver<bool>,
-    has_subscribers: (bool, Instant),
-    thread_status_rx: watch::Receiver<ThreadStatus>,
-    is_active: (bool, Instant),
 }
 
 impl UnloadingState {
@@ -22,62 +99,18 @@ impl UnloadingState {
         thread_id: ThreadId,
         conversation: Arc<CodexThread>,
         delay: Duration,
-        has_subscribers_rx: watch::Receiver<bool>,
+        subscribers: watch::Receiver<(SubscriptionState, Instant)>,
         thread_status_rx: watch::Receiver<ThreadStatus>,
     ) -> Self {
-        let has_subscribers = (*has_subscribers_rx.borrow(), Instant::now());
-        let has_background_work = conversation.has_live_background_work().await;
-        let is_active = (
-            matches!(*thread_status_rx.borrow(), ThreadStatus::Active { .. })
-                || has_background_work,
-            Instant::now(),
-        );
+        let mut schedule = UnloadSchedule::new(delay, subscribers, thread_status_rx);
+        schedule.set_background_work(conversation.has_live_background_work().await);
         Self {
             conversation: Arc::downgrade(&conversation),
             thread_id,
             outgoing: Arc::clone(&listener_task_context.outgoing),
             thread_state_manager: listener_task_context.thread_state_manager.clone(),
-            has_background_work,
+            schedule,
             job_timers: Vec::new(),
-            delay,
-            has_subscribers_rx,
-            has_subscribers,
-            thread_status_rx,
-            is_active,
-        }
-    }
-
-    fn unloading_target(&self) -> Option<Instant> {
-        match (self.has_subscribers, self.is_active) {
-            ((false, has_no_subscribers_since), (false, is_inactive_since)) => {
-                std::cmp::max(has_no_subscribers_since, is_inactive_since).checked_add(self.delay)
-            }
-            _ => None,
-        }
-    }
-
-    fn sync_receiver_values(&mut self) {
-        let has_subscribers = *self.has_subscribers_rx.borrow();
-        if self.has_subscribers.0 != has_subscribers {
-            self.has_subscribers = (has_subscribers, Instant::now());
-        }
-
-        let is_active = matches!(*self.thread_status_rx.borrow(), ThreadStatus::Active { .. })
-            || self.has_background_work;
-        if self.is_active.0 != is_active {
-            self.is_active = (is_active, Instant::now());
-        }
-    }
-
-    pub(super) fn should_unload_now(&mut self) -> bool {
-        self.sync_receiver_values();
-        self.unloading_target()
-            .is_some_and(|target| target <= Instant::now())
-    }
-
-    pub(super) fn note_thread_activity_observed(&mut self) {
-        if !self.is_active.0 {
-            self.is_active = (false, Instant::now());
         }
     }
 
@@ -85,9 +118,12 @@ impl UnloadingState {
         &mut self,
     ) -> Option<codex_app_server_protocol::CodexdcBackgroundWorkState> {
         // Shutdown relays outlive their runtime and must not keep it resident.
-        let Some(conversation) = self.conversation.upgrade() else {
-            self.has_background_work = false;
-            self.sync_receiver_values();
+        let Some(conversation) = self
+            .conversation
+            .upgrade()
+            .filter(|_| !self.schedule.relay_only)
+        else {
+            self.schedule.set_background_work(false);
             return None;
         };
         let core = conversation.background_work_state().await;
@@ -114,7 +150,7 @@ impl UnloadingState {
             idle_continuation: core.idle_continuation,
             unattended_deadline_ms: core.unattended_deadline.as_millis() as u64,
         };
-        if (pending != self.has_background_work || state.job_timers != self.job_timers)
+        if (pending != self.schedule.has_background_work || state.job_timers != self.job_timers)
             && state.background_jobs_enabled
         {
             let connections = self
@@ -132,8 +168,8 @@ impl UnloadingState {
             .await;
         }
         self.job_timers = state.job_timers.clone();
-        self.has_background_work = pending;
-        self.sync_receiver_values();
+        self.schedule.set_background_work(pending);
+
         Some(state)
     }
 
@@ -150,7 +186,7 @@ impl UnloadingState {
                 changed.enable();
             }
             self.refresh_background_work().await;
-            let unloading_target = self.unloading_target();
+            let unloading_target = self.schedule.unloading_target().map(|(target, _)| target);
             if let Some(target) = unloading_target
                 && target <= Instant::now()
             {
@@ -159,7 +195,7 @@ impl UnloadingState {
             }
             let unloading_sleep = async {
                 if let Some(target) = unloading_target {
-                    tokio::time::sleep_until(target.into()).await;
+                    tokio::time::sleep_until(target).await;
                 } else {
                     futures::future::pending::<()>().await;
                 }
@@ -172,17 +208,15 @@ impl UnloadingState {
                         None => futures::future::pending().await,
                     }
                 } => {},
-                changed = self.has_subscribers_rx.changed() => {
+                changed = self.schedule.subscribers.changed() => {
                     if changed.is_err() {
                         return false;
                     }
-                    self.sync_receiver_values();
                 },
-                changed = self.thread_status_rx.changed() => {
+                changed = self.schedule.thread_status_rx.changed() => {
                     if changed.is_err() {
                         return false;
                     }
-                    self.sync_receiver_values();
                 },
             }
         }

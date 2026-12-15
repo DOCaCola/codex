@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 os.environ["CODEX_REPO_ROOT"] = str(REPO)
 sys.path.insert(0, str(REPO / "scripts"))
 
+from fork_v8 import release_v8_env
 from hpatch_companion import build, prepare
 
 
@@ -50,8 +51,7 @@ def main() -> None:
     companion = cache / f"bin/hpatch{suffix}"
     build(source, target, companion, args.go, cache / "go")
     archive = output / f"codex-doca-{target}{archive_suffix}"
-    # The canonical builder resolves matching V8 artifacts and builds all missing
-    # Rust companions (including both Windows sandbox helpers).
+    # Supply the release pair before the package builder selects local Bazel inputs.
     subprocess.run(
         [
             sys.executable,
@@ -74,6 +74,7 @@ def main() -> None:
         check=True,
         env={
             **os.environ,
+            **release_v8_env(target, cache),
             "CARGO_TARGET_DIR": str(cache / "cargo"),
             "TMP": str(build_temp),
             "TEMP": str(build_temp),

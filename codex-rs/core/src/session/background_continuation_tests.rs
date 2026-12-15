@@ -2,25 +2,37 @@
 use super::*;
 use pretty_assertions::assert_eq;
 
-#[test]
-fn background_wake_cannot_recreate_a_removed_or_replaced_reservation() {
-    let active = crate::state::ActiveTurn::default();
-    let reservation = BackgroundWakeReservation(Arc::clone(&active.turn_state));
-    assert!(reservation.matches(Some(&active)));
-    assert!(!reservation.matches(None));
-    assert!(!reservation.matches(Some(&crate::state::ActiveTurn::default())));
-}
-
-#[test]
-fn background_wake_reservation_rejects_a_finishing_turn() {
+#[tokio::test]
+async fn background_wake_rejects_replaced_and_finishing_reservations() {
+    use codex_protocol::turn_input::NotSubmittedReason;
+    use codex_protocol::turn_input::TurnInputSubmission;
+    let (session, context) = crate::session::tests::make_session_and_context().await;
+    let session = Arc::new(session);
+    let context = Arc::new(context);
     let mut active = crate::state::ActiveTurn::default();
-    let reservation = BackgroundWakeReservation(Arc::clone(&active.turn_state));
+    let state = Arc::clone(&active.turn_state);
     active.finishing = Some(CancellationToken::new());
-    assert!(!reservation.matches(Some(&active)));
-    active.finishing.as_ref().unwrap().cancel();
-    assert!(!reservation.matches(Some(&active)));
-    active.finishing = None;
-    assert!(reservation.matches(Some(&active)));
+    for slot in [
+        None,
+        Some(crate::state::ActiveTurn::default()),
+        Some(active),
+    ] {
+        *session.active_turn.lock().await = slot;
+        let result = session
+            .register_task(
+                Arc::clone(&context),
+                Vec::new(),
+                crate::tasks::RegularTask::new(),
+                Some(&state),
+            )
+            .await;
+        assert!(matches!(
+            result,
+            TurnInputSubmission::NotSubmitted {
+                reason: NotSubmittedReason::Superseded
+            }
+        ));
+    }
 }
 
 #[tokio::test]

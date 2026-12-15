@@ -469,6 +469,10 @@ pub(super) fn portable_tool_schema(tool: &Value) -> Value {
         "Runs a command in a PTY, returning output or a session ID for ongoing interaction.";
     // Exact current Windows-only suffix. A change to its wording must be reviewed explicitly.
     const WINDOWS_SAFETY_SUFFIX_HASH: u64 = 0x6de3_23e4_7060_6128;
+    // Compare the same shell schema across the fork and upstream. Keep this
+    // match exact so any other change to the guidance still changes the hash.
+    const PER_CALL_SHELL: &str = "Shell binary to launch. Defaults to the user's default shell.";
+    const SESSION_SHELL: &str = "Shell binary to launch. A local selection becomes active for later commands in this session. Await the switching call before launching commands that inherit it. Omit to use the active shell. Remote selections are per call.";
     const UNIX_LOGIN: &str = "Request login-shell startup. Omit to inherit.";
     const POWERSHELL_LOGIN: &str = "Login-shell startup. In PowerShell, false skips profiles. Keep them enabled for profile-defined commands, even unattended. Omit to inherit.";
     const UNIX_WAIT: &str =
@@ -487,6 +491,17 @@ pub(super) fn portable_tool_schema(tool: &Value) -> Value {
     } else {
         &mut stable
     };
+    // Both exec and exec_command can embed the TypeScript declaration.
+    if matches!(
+        definition.get("name").and_then(Value::as_str),
+        Some("exec" | "exec_command")
+    ) && let Some(Value::String(description)) = definition.get_mut("description")
+    {
+        *description = description.replace(
+            &format!("  // {SESSION_SHELL}\n  shell?: string;"),
+            &format!("  // {PER_CALL_SHELL}\n  shell?: string;"),
+        );
+    }
     if definition.get("name").and_then(Value::as_str) == Some("exec") {
         if let Some(Value::String(description)) = definition.get_mut("description") {
             // Code mode embeds the exec_command description and its TypeScript declaration
@@ -535,6 +550,12 @@ pub(super) fn portable_tool_schema(tool: &Value) -> Value {
             &format!("  // {POWERSHELL_LOGIN}\n  login?: boolean;"),
             &format!("  // {UNIX_LOGIN}\n  login?: boolean;"),
         );
+    }
+    if let Some(Value::String(shell)) =
+        definition.pointer_mut("/parameters/properties/shell/description")
+        && shell == SESSION_SHELL
+    {
+        *shell = PER_CALL_SHELL.to_string();
     }
     if let Some(Value::String(login)) =
         definition.pointer_mut("/parameters/properties/login/description")

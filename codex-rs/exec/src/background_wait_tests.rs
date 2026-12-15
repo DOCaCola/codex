@@ -62,7 +62,7 @@ fn flag_off_exits_after_first_turn_with_pending_work() {
     wait.complete(/*failed*/ false);
     assert!(wait.finished());
     assert!(wait.deadline.is_none());
-    assert!(!wait.adopt(&start("next"), "primary"));
+    assert!(!wait.adopt(&start("next"), "primary", /*awaiting_goal*/ false));
 }
 
 #[test]
@@ -79,12 +79,25 @@ fn enabled_run_without_jobs_exits_and_any_failed_turn_stays_failed() {
         "first", /*pending*/ true, /*active*/ false,
     ));
     assert!(!wait.finished() && wait.failed);
-    assert!(wait.adopt(&start("next"), "primary"));
+    assert!(wait.adopt(&start("next"), "primary", /*awaiting_goal*/ false));
     wait.complete(/*failed*/ false);
     wait.observe(&state(
         "next", /*pending*/ false, /*active*/ false,
     ));
     assert!(wait.finished() && wait.failed);
+}
+
+#[test]
+fn goal_turn_can_continue_without_enabling_background_jobs() {
+    let mut wait = runner(/*enabled*/ false);
+    wait.complete(/*failed*/ false);
+    assert!(!wait.adopt(&start("first"), "primary", /*awaiting_goal*/ true));
+    assert!(wait.adopt(&start("goal"), "primary", /*awaiting_goal*/ true));
+    assert!(!wait.finished());
+    wait.complete(/*failed*/ false);
+    assert!(wait.finished());
+    assert_eq!(wait.interrupt_target(/*awaiting_goal*/ true), Some("goal"));
+    assert_eq!(wait.interrupt_target(/*awaiting_goal*/ false), None);
 }
 
 #[test]
@@ -107,7 +120,7 @@ fn enabled_wait_adopts_continuation_and_exits_only_after_last_turn() {
         !wait.finished(),
         "stale notifications cannot undo the newer read"
     );
-    assert!(wait.adopt(&start("next"), "primary"));
+    assert!(wait.adopt(&start("next"), "primary", /*awaiting_goal*/ false));
     wait.complete(/*failed*/ false);
     wait.observe(&state(
         "next", /*pending*/ false, /*active*/ false,

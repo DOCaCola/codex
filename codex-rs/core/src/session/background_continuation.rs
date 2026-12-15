@@ -23,18 +23,6 @@ use crate::context::InternalModelContextFragment;
 pub(crate) const TRIGGER: &str = "background_job_completion";
 pub(crate) struct UserStartedTurn;
 
-pub(crate) struct BackgroundWakeReservation(pub Arc<Mutex<crate::state::TurnState>>);
-
-impl BackgroundWakeReservation {
-    pub(crate) fn matches(&self, active: Option<&crate::state::ActiveTurn>) -> bool {
-        active.is_some_and(|turn| {
-            turn.task.is_none()
-                && turn.finishing.is_none()
-                && Arc::ptr_eq(&turn.turn_state, &self.0)
-        })
-    }
-}
-
 pub(crate) struct WakeCandidate {
     pub job_id: Uuid,
     pub originating_turn: String,

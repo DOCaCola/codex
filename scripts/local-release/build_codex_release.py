@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 
 def main() -> int:
@@ -17,8 +18,7 @@ def main() -> int:
     repo_root = Path(__file__).resolve().parents[2]
     os.environ["CODEX_REPO_ROOT"] = str(repo_root)
     sys.path.insert(0, str(repo_root / "scripts"))
-    from codex_package.targets import TARGET_SPECS
-    from codex_package.v8 import resolve_codex_v8_cargo_env
+    from fork_v8 import release_v8_env
 
     cargo_version = subprocess.check_output(
         [args.cargo, "-vV"], text=True, cwd=repo_root / "codex-rs"
@@ -29,7 +29,10 @@ def main() -> int:
         if line.startswith("host: ")
     )
     print(f"Preparing Codex V8 artifacts for {host}...", flush=True)
-    build_env = {**os.environ, **resolve_codex_v8_cargo_env(TARGET_SPECS[host])}
+    build_env = {
+        **os.environ,
+        **release_v8_env(host, Path(tempfile.gettempdir()) / "codex-package"),
+    }
     return subprocess.run(
         [
             args.cargo,

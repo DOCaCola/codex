@@ -170,7 +170,8 @@ A manual run produces a seven-day artifact. A matching tag also creates a
 **draft** GitHub release for review. Later fork versions should use an increasing
 `-doca.N` suffix, updating Cargo manifests/lockfiles together.
 Set `installer_tests_only` on a manual run to check both native installers without
-compiling packages. Release runs require these tests to pass before compilation.
+compiling packages. Each platform tests its installer and builds on the same
+runner. A queue delay on one platform leaves the other free to build.
 
 The workflow uses a Windows runner with four Cargo jobs and a native macOS ARM64
 runner with two Cargo jobs, no retained build cache, and no OpenAI signing credentials

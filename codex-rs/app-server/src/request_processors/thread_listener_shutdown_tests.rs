@@ -5,6 +5,7 @@
 use super::super::thread_goal_processor::ThreadGoalRequestProcessor;
 use super::super::thread_processor::ThreadRequestProcessor;
 use super::super::thread_processor::ThreadResumeTarget;
+use super::super::thread_unloading::UnloadSchedule;
 use super::*;
 use crate::config_manager::ConfigManager;
 use crate::outgoing_message::OutgoingEnvelope;
@@ -12,6 +13,7 @@ use crate::outgoing_message::OutgoingMessage;
 use crate::thread_sample::SampleResponseRegistry;
 use crate::thread_state::ConnectionCapabilities;
 use crate::thread_state::PendingNetworkApproval;
+use crate::thread_state::SubscriptionState;
 use crate::thread_state::resolve_server_request_on_thread_listener;
 use anyhow::Context;
 use anyhow::Result;
@@ -38,6 +40,7 @@ use pretty_assertions::assert_eq;
 use std::collections::HashSet;
 use test_case::test_case;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 pub(super) async fn test_processor(
     test: &TestCodex,
@@ -90,6 +93,77 @@ pub(super) async fn test_processor(
         Arc::new(SampleResponseRegistry::default()),
     );
     Ok((processor, outgoing_rx))
+}
+
+#[tokio::test(start_paused = true)]
+async fn background_work_defers_observer_eviction_until_idle_grace_passes() {
+    let (_subscriptions, subscribers) =
+        watch::channel((SubscriptionState::Observed, Instant::now()));
+    let (_status, status) = watch::channel(ThreadStatus::Idle);
+    let delay = Duration::from_secs(/*secs*/ 60);
+    let mut schedule = UnloadSchedule::new(delay, subscribers, status);
+    schedule.set_background_work(true);
+    tokio::time::advance(delay).await;
+    assert!(schedule.unloading_target().is_none());
+    schedule.set_background_work(false);
+    assert!(schedule.due_policy().is_none());
+    tokio::time::advance(delay).await;
+    assert!(matches!(
+        schedule.due_policy(),
+        Some(ThreadEvictionPolicy::PreserveSessionState)
+    ));
+    schedule.start_relay();
+    assert!(schedule.unloading_target().is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn subscription_grace_restarts_when_the_last_observer_leaves() -> Result<()> {
+    let manager = ThreadStateManager::new();
+    let (parent, child) = (ThreadId::new(), ThreadId::new());
+    let owner = ConnectionId(1);
+    let observer = ConnectionId(2);
+    for id in [owner, observer] {
+        manager
+            .connection_initialized(id, ConnectionCapabilities::default())
+            .await;
+    }
+    assert!(manager.try_add_connection_to_thread(parent, owner).await);
+    let state = manager.created_listener_state(child).await;
+    let (_, subscribers, _) = manager
+        .subscribe_and_install_listener(
+            child,
+            &state,
+            &[owner, observer],
+            SubscriptionRetention::InheritFromAncestors(&[parent]),
+            |_| anyhow::Ok(()),
+        )
+        .await?
+        .expect("install child");
+    let (_status, status) = watch::channel(ThreadStatus::Idle);
+    let delay = Duration::from_secs(/*secs*/ 60);
+    let mut unload = UnloadSchedule::new(delay, subscribers, status);
+    assert!(unload.unloading_target().is_none());
+
+    manager.remove_connection(owner).await;
+    assert!(
+        matches!(unload.unloading_target(), Some((target, ThreadEvictionPolicy::PreserveSessionState)) if target == Instant::now() + delay)
+    );
+    tokio::time::advance(Duration::from_secs(/*secs*/ 59)).await;
+    manager.remove_connection(observer).await;
+    tokio::time::advance(Duration::from_secs(/*secs*/ 1)).await;
+    assert!(unload.due_policy().is_none());
+    tokio::time::advance(Duration::from_secs(/*secs*/ 59)).await;
+    assert!(matches!(
+        unload.due_policy(),
+        Some(ThreadEvictionPolicy::Standard)
+    ));
+
+    manager
+        .connection_initialized(observer, ConnectionCapabilities::default())
+        .await;
+    assert!(manager.try_add_connection_to_thread(child, observer).await);
+    assert!(unload.unloading_target().is_none());
+    Ok(())
 }
 
 #[tokio::test]

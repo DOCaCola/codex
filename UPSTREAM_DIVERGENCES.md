@@ -31,7 +31,8 @@ maintaining parallel logic or compatibility fallbacks.
   restart and fork revisions still select their matching runtime packages.
 - Installer verification retains native Windows locked-executable and checksum
   coverage plus macOS package, selection, pin and running-release coverage.
-  Native installer jobs gate compilation; manual runs can test only installers.
+  Each platform runs installer tests before compilation on the same runner.
+  Manual runs can test only installers.
   Process-retention fixtures compile a native helper and wait for readiness,
   avoiding copied macOS platform executables and process-start races.
 - Remove when: upstream supports a complete configurable release source, version
@@ -738,3 +739,19 @@ notes are excluded. The original local development branches retain that history.
 - Composer prediction requests select their access program independently of the
   source turn.
 - The workspace version is `0.177.4-doca`.
+
+## Stable v0.178.0 integration
+
+- Use upstream turn reservations for background wakeups and its one-shot
+  execution deadline for commands with a finite execution budget.
+- Preserve background work during observer-aware thread eviction. Both direct
+  tools and Code Mode advertise managed command options when enabled.
+- Each platform runs its installer tests, package build and smoke checks on one
+  runner. A draft still requires successful Windows and macOS packages.
+- Native builds use upstream's V8 version and checksum manifest to download
+  and verify the sandboxed archive and generated Rust bindings together.
+  This keeps the release runners independent of a local Bazel build of V8.
+- Request snapshots normalize the exact persistent shell help text alongside
+  platform-specific shell guidance. The Code Mode integration test exercises
+  the fork default and uses a later command's output to write a patch.
+- The workspace version is `0.178.0-doca`.
