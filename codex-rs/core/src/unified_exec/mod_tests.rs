@@ -122,6 +122,8 @@ async fn exec_command_with_tty(
                     .environment()
                     .as_ref(),
             )
+            .await?
+            .check_for_early_sandbox_denial()
             .await?,
     );
     let context = UnifiedExecContext::new(
@@ -303,6 +305,7 @@ async fn blocking_terminate_unified_process(
             },
             OutputDrainPolicy::WaitForOutputClosure,
         )
+        .check_for_early_sandbox_denial()
         .await?,
     ))
 }

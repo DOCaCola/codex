@@ -544,6 +544,7 @@ fn stdio_server(
         channel_active_turn_events: Vec::new(),
 
         disabled_reason: None,
+        upstream_url: None,
         startup_timeout_sec: None,
         tool_timeout_sec: None,
         default_tools_approval_mode: None,
@@ -586,6 +587,7 @@ fn declared_placement_preserves_local_plugin_normalization() {
         channel_active_turn_events: Vec::new(),
 
         disabled_reason: None,
+        upstream_url: None,
         startup_timeout_sec: None,
         tool_timeout_sec: None,
         default_tools_approval_mode: None,
@@ -924,6 +926,7 @@ fn local_environment_placement_preserves_http_env_references() {
                     channel_active_turn_events: Vec::new(),
 
                     disabled_reason: None,
+                    upstream_url: None,
                     startup_timeout_sec: None,
                     tool_timeout_sec: None,
                     default_tools_approval_mode: None,

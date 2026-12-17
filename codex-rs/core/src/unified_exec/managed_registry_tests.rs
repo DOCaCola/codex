@@ -36,11 +36,10 @@ async fn exited_process() -> Arc<UnifiedExecProcess> {
         #[cfg(windows)]
         tty: false,
     });
-    let process = Arc::new(
-        UnifiedExecProcess::from_spawned(spawned, codex_sandboxing::SandboxType::None)
-            .await
-            .unwrap(),
-    );
+    let process = Arc::new(UnifiedExecProcess::from_spawned(
+        spawned,
+        codex_sandboxing::SandboxType::None,
+    ));
     process.cancellation_token().cancelled().await;
     process
 }

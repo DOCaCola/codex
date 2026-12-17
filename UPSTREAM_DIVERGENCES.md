@@ -755,3 +755,13 @@ notes are excluded. The original local development branches retain that history.
   platform-specific shell guidance. The Code Mode integration test exercises
   the fork default and uses a later command's output to write a patch.
 - The workspace version is `0.178.0-doca.1`.
+
+## Stable v0.179.0 integration
+
+- Use upstream's CLI and startup checks for managed daemon updates. Keep the
+  fork installer URLs and compare executable identities so revisions with the
+  same public server version still update correctly.
+- Use upstream's command approval handoff, launch timing and process-based
+  completion events for managed commands. Keep the fork's timeouts and
+  background job tracking.
+- The workspace version is `0.179.0-doca`.

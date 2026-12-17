@@ -53,6 +53,7 @@ fn server(url: &str) -> McpServerConfig {
         channel_active_turn_events: Vec::new(),
 
         disabled_reason: None,
+        upstream_url: None,
         startup_timeout_sec: Some(Duration::from_secs(7)),
         tool_timeout_sec: Some(Duration::from_secs(11)),
         default_tools_approval_mode: Some(AppToolApproval::Prompt),

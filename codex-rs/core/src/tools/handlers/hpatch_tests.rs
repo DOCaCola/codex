@@ -66,8 +66,7 @@ async fn hooks_capture_the_selected_hpatch_environment_and_reject_redirection() 
     use tokio_util::sync::CancellationToken;
 
     let (session, turn) = make_session_and_context().await;
-    let turn = Arc::new(turn);
-    let mut step_context = StepContext::for_test(Arc::clone(&turn));
+    let mut step_context = StepContext::for_test(Arc::new(turn));
     let primary = step_context
         .environments
         .resolve_env(/*target*/ None)
@@ -89,7 +88,6 @@ async fn hooks_capture_the_selected_hpatch_environment_and_reject_redirection() 
     let handler = HpatchHandler::new(/*multi_environment*/ true);
     let mut invocation = ToolInvocation {
         session: session.into(),
-        turn,
         step_context,
         cancellation_token: CancellationToken::new(),
         tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
