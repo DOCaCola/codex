@@ -1,6 +1,8 @@
 use crate::bash::extract_bash_command;
 use crate::bash::try_parse_shell;
 use crate::bash::try_parse_word_only_commands_sequence;
+use crate::msys_bootstrap::strip_msys_export;
+use crate::msys_bootstrap::unwrap_msys_invocation;
 use crate::powershell::extract_powershell_command;
 use codex_protocol::parse_command::ParsedCommand;
 use shlex::split as shlex_split;
@@ -52,6 +54,8 @@ pub fn extract_shell_command(command: &[String]) -> Option<(&str, &str)> {
 /// The goal of the parsed metadata is to be able to provide the user with a human readable gis
 /// of what it is doing.
 pub fn parse_command(command: &[String]) -> Vec<ParsedCommand> {
+    let unwrapped = unwrap_msys_invocation(command);
+    let command = unwrapped.as_deref().unwrap_or(command);
     // Parse and then collapse consecutive duplicate commands to avoid redundant summaries.
     let parsed = parse_command_impl(command);
     let mut deduped: Vec<ParsedCommand> = Vec::with_capacity(parsed.len());
@@ -2016,6 +2020,7 @@ fn parse_shell_lc_commands(original: &[String]) -> Option<Vec<ParsedCommand>> {
 
 /// Parses command metadata from a Bash-compatible shell script.
 pub fn parse_shell_script(script: &str) -> Vec<ParsedCommand> {
+    let script = strip_msys_export(script);
     if let Some(tree) = try_parse_shell(script)
         && let Some(all_commands) = try_parse_word_only_commands_sequence(&tree, script)
         && !all_commands.is_empty()

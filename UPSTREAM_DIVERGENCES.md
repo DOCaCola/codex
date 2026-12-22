@@ -70,6 +70,21 @@ maintaining parallel logic or compatibility fallbacks.
   `codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs` and
   `codex-rs/core/src/tools/spec_plan.rs`.
 
+## MSYS2 bootstrap in command summaries
+
+- Local behavior: `parse_command` describes the script behind the MSYS2
+  bootstrap that Windows sessions add to commands. A leading literal `export`
+  that sets `MSYSTEM` or `CHERE_INVOKING` is removed before classification.
+  A PowerShell script made of literal `$env:NAME=value` statements followed by
+  `& '<bash>' -lc '<script>'` or a here-string piped to `& '<bash>' -s` is
+  summarized as the inner Bash script. Read, list and search names therefore
+  apply, and unknown summaries show the script without the bootstrap or the
+  shell path. `parse_shell_script` removes the same export for its callers.
+- The executed command and its `command` display field are unchanged.
+- Remove when: upstream summarizes MSYS2-wrapped commands by their inner script.
+- Relevant files are `codex-rs/shell-command/src/msys_bootstrap.rs` and
+  `codex-rs/shell-command/src/parse_command.rs`.
+
 ## Claude-compatible MCP channels
 
 - Local behavior: per-server `channel = true` opts stdio servers into the

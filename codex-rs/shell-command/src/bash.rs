@@ -255,7 +255,7 @@ pub fn parse_literal_shell_word(node: Node<'_>, src: &str) -> Option<String> {
     }
 }
 
-fn is_literal_word_or_number(node: Node<'_>, src: &str) -> bool {
+pub(crate) fn is_literal_word_or_number(node: Node<'_>, src: &str) -> bool {
     if !matches!(node.kind(), "word" | "number") {
         return false;
     }
