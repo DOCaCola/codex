@@ -22,6 +22,7 @@ use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use super::ProcessIdReservation;
 use super::TerminalSession;
 use super::UnifiedExecContext;
 use super::UnifiedExecError;
@@ -107,6 +108,8 @@ impl ManagedCommands {
 }
 
 struct Job {
+    // Retained results stay addressable after the terminal and exit watcher are gone.
+    _reservation: Arc<ProcessIdReservation>,
     background_jobs: bool,
     origin: Arc<crate::session::step_context::StepContext>,
     metadata: Mutex<metadata::JobMetadata>,
@@ -234,15 +237,17 @@ impl UnifiedExecProcessManager {
 
     pub(super) async fn track_managed_command(
         &self,
-        process_id: i32,
+        reservation: Arc<ProcessIdReservation>,
         context: &UnifiedExecContext,
         metadata: metadata::JobMetadata,
         terminal: TerminalSession,
         slot: Arc<OwnedSemaphorePermit>,
     ) -> LaunchGuard {
+        let process_id = reservation.id();
         let job_id = metadata.job_id;
         let background_jobs = context.session.background_jobs.enabled;
         let job = Arc::new(Job {
+            _reservation: reservation,
             background_jobs,
             origin: Arc::clone(&context.step_context),
             metadata: Mutex::new(metadata),
@@ -291,10 +296,6 @@ impl UnifiedExecProcessManager {
             job,
             changed: Arc::clone(&self.managed.changed),
         }
-    }
-
-    pub(super) async fn managed_id_reserved(&self, process_id: i32) -> bool {
-        self.managed.get(process_id).await.is_some()
     }
 
     pub(super) async fn revoke_managed_commands(&self) {

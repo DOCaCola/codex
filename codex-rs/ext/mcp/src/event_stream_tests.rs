@@ -302,6 +302,7 @@ impl Fixture {
             auth_manager: Some(Arc::clone(&auth)),
             elicitation_reviewer: None,
             elicitation_lifecycle: None,
+            mcp_channel_sender: codex_mcp::ignore_mcp_channel_messages(),
         };
         let runtime = Arc::new(McpRuntime::new(runtime_input()).await);
         let runtime_input = runtime_input();

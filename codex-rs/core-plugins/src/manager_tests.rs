@@ -324,6 +324,8 @@ fn http_server(url: &str) -> McpServerConfig {
         supports_parallel_tool_calls: false,
         tool_input_schema_max_bytes: None,
         omit_tools_from: None,
+        channel: false,
+        channel_active_turn_events: Vec::new(),
         disabled_reason: None,
         upstream_url: None,
         startup_timeout_sec: None,

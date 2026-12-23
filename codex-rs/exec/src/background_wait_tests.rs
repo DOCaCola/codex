@@ -21,6 +21,7 @@ fn turn(id: &str, message: Option<&str>) -> Turn {
                 vec![ThreadItem::untimed(ThreadItemPayload::AgentMessage {
                     id: id.into(),
                     text: text.into(),
+                    file_environment: None,
                     phase: None,
                     memory_citation: None,
                     moderation: None,

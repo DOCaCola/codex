@@ -780,3 +780,12 @@ notes are excluded. The original local development branches retain that history.
   completion events for managed commands. Keep the fork's timeouts and
   background job tracking.
 - The workspace version is `0.179.0-doca`.
+
+## Stable v0.180.0 integration
+
+- Managed jobs keep upstream's process ID reservation while a result can still
+  be read. Launch cancellation, terminal cleanup and exit publication use
+  upstream's ownership checks.
+- Background wakeups respect upstream's turn admission and shutdown checks.
+  Delegated environments retain the fork's current local shell selection.
+- The workspace version is `0.180.0-doca`.

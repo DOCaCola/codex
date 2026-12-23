@@ -259,14 +259,11 @@ impl Session {
             if !self.background_continuation.enabled {
                 return;
             }
-            let (expected, shutting_down) = {
-                let state = self.state.lock().await;
-                (state.last_started_turn_id.clone(), state.shutting_down)
-            };
-            if !self
-                .background_continuation
-                .can_wake(self.collaboration_mode().await.mode, shutting_down)
-            {
+            let expected = self.state.lock().await.last_started_turn_id.clone();
+            if !self.background_continuation.can_wake(
+                self.collaboration_mode().await.mode,
+                self.turn_starts_closed(),
+            ) {
                 return;
             }
             let Some(expected) = expected else {

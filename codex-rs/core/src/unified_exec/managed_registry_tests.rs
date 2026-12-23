@@ -63,10 +63,13 @@ fn job(context: &UnifiedExecContext, process: Arc<UnifiedExecProcess>) -> Arc<Jo
     let request = ExecCommandRequest {
         prepared,
         managed: None,
-        process_id: 1000,
+        reservation: crate::unified_exec::ProcessStore::default()
+            .try_reserve(1000)
+            .unwrap(),
         network: None,
     };
     Arc::new(Job {
+        _reservation: Arc::clone(&request.reservation),
         background_jobs: turn
             .config
             .features
@@ -163,6 +166,31 @@ async fn background_context() -> UnifiedExecContext {
         CancellationToken::new(),
         "call".into(),
     )
+}
+
+#[tokio::test]
+async fn retained_result_keeps_its_process_id_reserved_after_exit() {
+    let context = background_context().await;
+    let manager = UnifiedExecProcessManager::default();
+    let reservation = manager.reserve_process_id().await;
+    let id = reservation.id();
+    let record = Arc::into_inner(job(&context, exited_process().await)).unwrap();
+    let process = Arc::clone(&record.terminal.process);
+    let launch = manager
+        .track_managed_command(
+            reservation,
+            &context,
+            record.metadata.into_inner(),
+            record.terminal,
+            manager.reserve_managed_command().await.unwrap(),
+        )
+        .await;
+    drop(launch);
+
+    // Only the retained result can resolve this terminal after the process has exited.
+    let terminal = manager.resolve_terminal(id).await.unwrap();
+    assert!(Arc::ptr_eq(&terminal.process, &process));
+    assert!(manager.process_store.lock().await.try_reserve(id).is_none());
 }
 
 #[tokio::test]

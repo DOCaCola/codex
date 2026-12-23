@@ -15,6 +15,7 @@ use codex_protocol::protocol::McpStartupStatus;
 use codex_rmcp_client::Elicitation;
 use codex_rmcp_client::InProcessTransportFactory;
 use codex_rmcp_client::RmcpClient;
+use codex_rmcp_client::ToolCallTimeout;
 use futures::future::BoxFuture;
 use pretty_assertions::assert_eq;
 use rmcp::ServerHandler;
@@ -371,7 +372,7 @@ async fn releasing_lease_cancels_pending_call_before_release() {
         "wait".into(),
         /*arguments*/ None,
         |_| Ok(None),
-        /*timeout*/ None,
+        ToolCallTimeout::Overall(None),
         || Ok(()),
     );
     tokio::pin!(call);
@@ -396,7 +397,7 @@ async fn releasing_lease_cancels_pending_call_before_release() {
             "test".into(),
             /*arguments*/ None,
             |_| Ok(None),
-            /*timeout*/ None,
+            ToolCallTimeout::Overall(None),
             || Ok(()),
         ),
         async {
@@ -595,7 +596,7 @@ async fn shared_startup_survives_first_chat_cancellation_and_rejects_released_bi
             "test".to_string(),
             /*arguments*/ None,
             |_| Ok(None),
-            /*timeout*/ None,
+            ToolCallTimeout::Overall(None),
             || Ok(()),
         )
         .await
@@ -703,7 +704,7 @@ async fn callback_during_startup_releases_waiting_chats_without_sharing_authorit
             "test".to_string(),
             /*arguments*/ None,
             |_| Ok(None),
-            /*timeout*/ None,
+            ToolCallTimeout::Overall(None),
             || Ok(()),
         )
         .await
@@ -729,7 +730,7 @@ async fn callback_during_startup_releases_waiting_chats_without_sharing_authorit
             "test".to_string(),
             /*arguments*/ None,
             |_| Ok(None),
-            /*timeout*/ None,
+            ToolCallTimeout::Overall(None),
             || Ok(()),
         )
         .await
@@ -781,7 +782,7 @@ async fn new_chat_relists_tools_without_invalidating_or_waiting_for_existing_cal
     let release_call = Notify::new();
     let call = first
         .tool_catalog
-        .run_with_snapshot(&before, || release_call.notified());
+        .run_with_snapshot(&before, async |_permit| release_call.notified().await);
     tokio::pin!(call);
     assert!(futures::poll!(&mut call).is_pending());
     for tool_name in ["test", "new"] {
@@ -853,7 +854,7 @@ async fn new_chat_relists_tools_without_invalidating_or_waiting_for_existing_cal
             "test".to_string(),
             /*arguments*/ None,
             |_| Ok(None),
-            /*timeout*/ None,
+            ToolCallTimeout::Overall(None),
             || Ok(()),
         )
         .await

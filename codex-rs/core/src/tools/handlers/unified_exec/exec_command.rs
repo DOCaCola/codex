@@ -373,7 +373,7 @@ impl ExecCommandHandler {
         if !prepared.waits_for_completion() && context.cancellation_token.is_cancelled() {
             return Ok(aborted());
         }
-        let process_id = manager.allocate_process_id().await;
+        let reservation = manager.reserve_process_id().await;
         let hook_command = prepared.hook_command.clone();
         let tool_cwd =
             (!prepared.turn_environment.environment().is_remote()).then(|| prepared.cwd.clone());
@@ -385,7 +385,7 @@ impl ExecCommandHandler {
                 .cloned(),
             prepared,
             managed,
-            process_id,
+            reservation,
         };
         let result = match request.prepared.wait {
             CommandWait::ForegroundUntilInput => {
