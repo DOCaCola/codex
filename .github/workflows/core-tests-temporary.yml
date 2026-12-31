@@ -1,0 +1,102 @@
+# Temporary branch-only workflow. Do not merge.
+name: Core tests (temporary)
+
+on:
+  push:
+    branches:
+      - ci/stable-exec-tool-definition
+
+permissions:
+  contents: read
+
+env:
+  BASE_SHA: 40df70a95d6dc700247641d4e6dbb020a7382af1
+
+jobs:
+  core:
+    name: ${{ matrix.source }} / ${{ matrix.runner }}
+    if: github.repository == 'DOCaCola/codex'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, ubuntu-24.04]
+        source: [fix, main]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+        working-directory: codex-rs
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: "0"
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_PROFILE_CI_TEST_DEBUG: "0"
+      CODEX_BUNDLED_STATSIG_CLIENT_KEY: client-launch-fixture
+      LIBSQLITE3_FLAGS: SQLITE_DISABLE_INTRINSIC
+      RUST_BACKTRACE: 1
+      RUST_LIB_BACKTRACE: "0"
+      RUST_MIN_STACK: "8388608"
+    steps:
+      - name: Enable long paths
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          ref: ${{ matrix.source == 'main' && env.BASE_SHA || github.sha }}
+      - uses: ./.github/actions/setup-ci
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libasound2-dev bubblewrap
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
+      - uses: ./.github/actions/setup-msvc-env
+        if: runner.os == 'Windows'
+        with:
+          target: x86_64-pc-windows-msvc
+      - uses: taiki-e/install-action@44c6d64aa62cd779e873306675c7a58e86d6d532 # v2.62.49
+        with:
+          tool: nextest
+          version: 0.9.103
+      - name: Build helper programs used by the tests
+        run: |
+          packages=(-p codex-cli -p codex-exec -p codex-code-mode-host -p codex-message-board-mcp -p codex-rmcp-client)
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            packages+=(-p codex-windows-sandbox)
+          else
+            packages+=(-p codex-linux-sandbox)
+          fi
+          cargo build --profile ci-test --bins "${packages[@]}"
+      - name: Test codex-core
+        id: test
+        run: just test --cargo-profile ci-test -p codex-core
+      - name: Upload JUnit report
+        if: always() && steps.test.outcome != 'skipped'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: junit-${{ matrix.source }}-${{ matrix.runner }}
+          path: |
+            codex-rs/target/nextest/local/junit.xml
+            ${{ env.CARGO_TARGET_DIR }}/nextest/local/junit.xml
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Confirm the affected tests fail without the fix
+        if: always() && matrix.source == 'fix' && steps.test.outcome != 'skipped'
+        run: |
+          git fetch --depth 1 origin "$BASE_SHA"
+          git checkout "$BASE_SHA" -- core/src/tools/handlers/shell_spec.rs
+          for name in \
+            'exec_definition_follows_the_shell_only_without_persistent_selection::direct' \
+            'exec_definition_follows_the_shell_only_without_persistent_selection::code_mode_only' \
+            'shell_switch_keeps_tool_definitions_constant'; do
+            status=0
+            cargo nextest run --cargo-profile ci-test -p codex-core --retries 0 -E "test($name)" || status=$?
+            if [[ "$status" != 100 ]]; then
+              echo "::error::$name should fail without the fix, nextest exited with $status"
+              exit 1
+            fi
+          done
