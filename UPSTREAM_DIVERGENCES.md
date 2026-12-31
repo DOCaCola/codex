@@ -65,8 +65,13 @@ maintaining parallel logic or compatibility fallbacks.
   original configured shell as their local trust reference.
 - Tool orchestration follows upstream `tool_mode` metadata and tool policies.
   The fork no longer needs a separate batch scheduler or tool router.
+- While the feature is enabled, `exec_command` always uses upstream's
+  PowerShell wording for `login`. Upstream selects that text from the reported
+  shell, which would change the tool definition and invalidate the prompt cache
+  whenever the active shell changes.
 - Remove this divergence when upstream supports persistent local selection.
 - Relevant files include `codex-rs/core/src/environment_selection.rs`,
+  `codex-rs/core/src/tools/handlers/shell_spec.rs`,
   `codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs` and
   `codex-rs/core/src/tools/spec_plan.rs`.
 

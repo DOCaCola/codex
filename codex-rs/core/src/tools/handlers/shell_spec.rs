@@ -73,7 +73,9 @@ pub(super) fn create_exec_command_tool(
     properties.insert(
         "login".to_string(),
         JsonSchema::boolean(Some(
-            if options.has_powershell {
+            // A persisted selection can switch shells mid-session. The definition must not follow
+            // it, because tool definitions lead the prompt cache prefix.
+            if options.persist_shell_selection || options.has_powershell {
                 "Login-shell startup. In PowerShell, false skips profiles. Keep them enabled for profile-defined commands, even unattended. Omit to inherit."
             } else {
                 "Request login-shell startup. Omit to inherit."

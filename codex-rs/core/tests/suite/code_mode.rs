@@ -71,6 +71,8 @@ use codex_protocol::protocol::ReviewDecision;
 use codex_protocol::protocol::ThreadHistoryMode;
 use codex_protocol::protocol::ThreadSettingsOverrides;
 use codex_protocol::user_input::UserInput;
+use codex_shell_command::shell_detect::DetectedShell;
+use codex_shell_command::shell_detect::ShellType;
 use codex_tools::FreeformTool;
 use codex_tools::FreeformToolFormat;
 use codex_tools::FunctionCallError;
@@ -7530,6 +7532,67 @@ text(result.exit_code);
         "inherited-shell
 "
     );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shell_switch_keeps_tool_definitions_constant() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+    let server = responses::start_mock_server().await;
+    // Persistent selection only applies to local environments, so this test always runs locally.
+    let (shell, command) = if cfg!(windows) {
+        ("cmd", "if defined ComSpec echo inherited-shell")
+    } else {
+        ("bash", "[[ -n $BASH_VERSION ]] && echo inherited-shell")
+    };
+    let code = format!(
+        r#"
+await tools.exec_command({{cmd: "echo switch", shell: {shell:?}}});
+const result = await tools.exec_command({{cmd: {command:?}}});
+text(result.output.trim());
+"#
+    );
+    // The initial PowerShell is never launched, so it does not need to be installed.
+    let test = test_codex()
+        .with_user_shell(
+            DetectedShell {
+                shell_type: ShellType::PowerShell,
+                shell_path: "pwsh".into(),
+            }
+            .into(),
+        )
+        .with_model_info_override("gpt-5.4", |model| {
+            model.tool_mode = Some(ToolMode::CodeModeOnly);
+            model.use_responses_lite = false;
+        })
+        .build(&server)
+        .await?;
+    let before_switch = responses::mount_sse_once(
+        &server,
+        sse(vec![
+            ev_response_created("resp-1"),
+            ev_custom_tool_call("call-1", "exec", &code),
+            ev_completed("resp-1"),
+        ]),
+    )
+    .await;
+    let after_switch = responses::mount_sse_once(
+        &server,
+        sse(vec![
+            ev_assistant_message("msg-1", "done"),
+            ev_completed("resp-2"),
+        ]),
+    )
+    .await;
+
+    test.submit_turn("switch the active shell").await?;
+
+    let after_switch = after_switch.single_request();
+    let items = custom_tool_output_items(&after_switch, "call-1");
+    assert_eq!(text_item(&items, /*index*/ 1), "inherited-shell");
+    let tools = before_switch.single_request().body_json()["tools"].clone();
+    assert!(tools.to_string().contains("exec_command(args:"));
+    assert_eq!(after_switch.body_json()["tools"], tools);
     Ok(())
 }
 

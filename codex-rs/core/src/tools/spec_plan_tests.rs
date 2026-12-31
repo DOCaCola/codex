@@ -51,6 +51,8 @@ use crate::session::step_context::StepContext;
 use crate::session::tests::make_session_and_context;
 use crate::session::tests::mcp_config_for_test;
 use crate::session::turn_context::TurnContext;
+use crate::shell::Shell;
+use crate::shell::ShellType;
 use crate::tools::handlers::ENVIRONMENT_ID_DESCRIPTION;
 use crate::tools::handlers::LEGACY_ENVIRONMENT_ID_DESCRIPTION;
 use crate::tools::handlers::McpHandler;
@@ -1236,6 +1238,53 @@ async fn exec_command_guidance_follows_executor_platform_and_fallbacks() {
             expect_windows_guidance,
             "unexpected guidance for executor platform {platform_os:?} with multiple_environments={multiple_environments}"
         );
+    }
+}
+
+#[test_case::test_case(ToolMode::Direct, "exec_command"; "direct")]
+#[test_case::test_case(ToolMode::CodeModeOnly, "exec"; "code_mode_only")]
+#[tokio::test]
+async fn exec_definition_follows_the_shell_only_without_persistent_selection(
+    tool_mode: ToolMode,
+    tool_name: &str,
+) {
+    for persistent in [true, false] {
+        let mut definitions = Vec::new();
+        for (shell_type, shell_path) in [(ShellType::PowerShell, "pwsh"), (ShellType::Bash, "bash")]
+        {
+            let plan = probe(|turn| {
+                set_features(turn, &[Feature::ShellTool, Feature::UnifiedExec]);
+                set_feature(turn, Feature::PersistentShellSelection, persistent);
+                update_turn_settings_for_test(turn, |settings| {
+                    let model_info = Arc::make_mut(&mut settings.model_info);
+                    model_info.shell_type = ConfigShellToolType::UnifiedExec;
+                    model_info.tool_mode = Some(tool_mode);
+                });
+                let TurnEnvironmentState::Ready(environment) = turn
+                    .initial_environments
+                    .environments
+                    .first_mut()
+                    .expect("default environment")
+                else {
+                    panic!("default environment should be ready");
+                };
+                environment.shell = Some(Shell {
+                    shell_type,
+                    shell_path: shell_path.into(),
+                });
+            })
+            .await;
+            let definition = serde_json::to_string_pretty(plan.visible_spec(tool_name))
+                .expect("tool spec should serialize");
+            assert!(definition.contains("Shell binary to launch."));
+            definitions.push(definition);
+        }
+
+        if persistent {
+            assert_eq!(definitions[0], definitions[1]);
+        } else {
+            assert_ne!(definitions[0], definitions[1]);
+        }
     }
 }
 

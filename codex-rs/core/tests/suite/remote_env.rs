@@ -373,7 +373,14 @@ async fn remote_test_env_exposes_target_shell_and_exec_guidance_to_model() -> Re
         ]),
     )
     .await;
-    let mut builder = test_codex();
+    // Persistent shell selection keeps the login guidance constant. Disable it to cover the
+    // guidance that follows the target shell.
+    let mut builder = test_codex().with_config(|config| {
+        config
+            .features
+            .disable(Feature::PersistentShellSelection)
+            .expect("persistent shell selection should be configurable");
+    });
     let test = builder.build_with_auto_env(&server).await?;
 
     test.submit_turn("report remote environment").await?;
@@ -2482,8 +2489,7 @@ async fn pending_attachment_installs_configuration_before_waiting_turn_resumes()
     let exec_command_parameters = response_mock
         .requests()
         .iter()
-        .enumerate()
-        .map(|(index, request)| {
+        .map(|request| {
             let body = request.body_json();
             let exec_command = body["tools"]
                 .as_array()
@@ -2491,24 +2497,17 @@ async fn pending_attachment_installs_configuration_before_waiting_turn_resumes()
                 .iter()
                 .find(|tool| tool["name"] == "exec_command")
                 .context("exec_command should stay available")?;
-            let mut parameters = exec_command["parameters"].clone();
-            let login = parameters["properties"]
+            let parameters = exec_command["parameters"].clone();
+            parameters["properties"]
                 .get("login")
                 .context("login should be advertised regardless of environment state or policy")?;
-            let description = login["description"].as_str().context("login description")?;
-            let ready = matches!(index, 4 | 5 | 8);
-            assert_eq!(
-                description.contains("In PowerShell, false skips profiles."),
-                ready && matches!(test_target_os(), TestTargetOs::Windows),
-            );
             parameters["properties"].get("shell").context(
                 "shell should be advertised regardless of environment state or shell mode",
             )?;
-            // Only shell-specific wording may change when the executor becomes ready.
-            parameters["properties"]["login"]["description"] = Value::Null;
             Ok(parameters)
         })
         .collect::<Result<Vec<_>>>()?;
+    // Persistent shell selection also keeps the wording constant when the executor becomes ready.
     assert_eq!(
         exec_command_parameters,
         vec![exec_command_parameters[0].clone(); exec_command_parameters.len()]
