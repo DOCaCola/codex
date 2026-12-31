@@ -793,4 +793,4 @@ notes are excluded. The original local development branches retain that history.
   upstream's ownership checks.
 - Background wakeups respect upstream's turn admission and shutdown checks.
   Delegated environments retain the fork's current local shell selection.
-- The workspace version is `0.180.0-doca`.
+- The workspace version is `0.180.0-doca.1`.
