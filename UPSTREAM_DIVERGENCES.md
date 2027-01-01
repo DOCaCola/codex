@@ -90,6 +90,17 @@ maintaining parallel logic or compatibility fallbacks.
 - Relevant files are `codex-rs/shell-command/src/msys_bootstrap.rs` and
   `codex-rs/shell-command/src/parse_command.rs`.
 
+## Longer thread samples
+
+- `thread/sample` runs for up to 120 seconds instead of upstream's 30. Long
+  GPT-6.3 Astra threads can need more than 30 seconds for their first token after
+  a pause (openai/codex#71376). Desktop cancels its automatic predictions itself.
+- A longer sample would outlast the 30-second connection drain and the daemon's
+  default 60-second restart grace period. Disconnecting, shutting down and
+  switching workspaces therefore cancel running samples and wait for cleanup.
+- Remove when: upstream gives slow samples enough time and stops them in these
+  cases.
+
 ## Claude-compatible MCP channels
 
 - Local behavior: per-server `channel = true` opts stdio servers into the

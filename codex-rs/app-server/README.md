@@ -522,6 +522,11 @@ Treat deltas as provisional and discard them if the request fails or the final
 `text` is null. Omit `stream` or set it to `false` to receive just the final
 response.
 
+The server stops a sample after 120 seconds. Send `thread/sample/cancel` with the
+original `requestId` to stop it sooner. The server also cancels a sample when the
+requesting connection closes, the server starts shutting down or the user
+switches workspaces.
+
 # Thread removal
 
 `thread/archive` and `thread/delete` reject attempts to remove a live internal

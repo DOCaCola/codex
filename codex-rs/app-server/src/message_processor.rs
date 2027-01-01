@@ -1496,16 +1496,30 @@ impl MessageProcessor {
                     )
                     .await
             }
-            ClientRequest::ThreadSample { params, .. } => self
-                .thread_processor
-                .thread_sample(
+            ClientRequest::ThreadSample { params, .. } => {
+                let cancellation = request_context.cancellation.clone();
+                let sample = self.thread_processor.thread_sample(
                     &request_id,
                     params,
                     Arc::clone(&session.rpc_gate),
                     request_context,
-                )
-                .await
-                .map(|response| Some(response.into())),
+                );
+                tokio::pin!(sample);
+                // A sample can outlast the connection drain and the daemon's restart grace period.
+                // Stop it and wait for its fork to be removed before either one proceeds.
+                let response = tokio::select! {
+                    result = &mut sample => result,
+                    _ = session.disconnect.cancelled() => {
+                        cancellation.cancel();
+                        sample.await
+                    }
+                    _ = self.turn_admission.stopped() => {
+                        cancellation.cancel();
+                        sample.await
+                    }
+                };
+                response.map(|response| Some(response.into()))
+            }
             ClientRequest::ThreadSampleCancel { params, .. } => {
                 self.outgoing
                     .cancel_thread_sample_request(&ConnectionRequestId {
@@ -2245,6 +2259,10 @@ mod initialize_tests;
 #[cfg(test)]
 #[path = "message_processor_thread_lifecycle_tests.rs"]
 mod thread_lifecycle_tests;
+
+#[cfg(test)]
+#[path = "message_processor_thread_sample_tests.rs"]
+mod thread_sample_tests;
 
 #[cfg(test)]
 #[path = "message_processor_workspace_routing_tests.rs"]

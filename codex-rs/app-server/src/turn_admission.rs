@@ -21,6 +21,7 @@ struct AdmissionState {
 pub(crate) struct TurnAdmission {
     state: Arc<Mutex<AdmissionState>>,
     active_tx: watch::Sender<usize>,
+    open_tx: watch::Sender<bool>,
     resumed_tx: watch::Sender<()>,
 }
 
@@ -29,6 +30,7 @@ impl Default for TurnAdmission {
         Self {
             state: Arc::new(Mutex::new(AdmissionState::default())),
             active_tx: watch::channel(0).0,
+            open_tx: watch::channel(true).0,
             resumed_tx: watch::channel(()).0,
         }
     }
@@ -49,6 +51,7 @@ impl TurnAdmission {
                 return Err(invalid_request("Runtime changes are already paused"));
             }
             state.paused = true;
+            self.open_tx.send_replace(false);
         }
         let pause = TurnAdmissionPause(self.clone());
         tokio::time::timeout(
@@ -62,10 +65,19 @@ impl TurnAdmission {
     }
 
     pub(crate) fn begin_drain(&self) {
-        self.state
+        let mut state = self
+            .state
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .closed = true;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.closed = true;
+        self.open_tx.send_replace(false);
+    }
+
+    /// Resolves once a shutdown drain or workspace pause stops admission.
+    /// Admitted work that can be discarded uses this to release its permit early.
+    pub(crate) async fn stopped(&self) {
+        let mut open = self.open_tx.subscribe();
+        let _ = open.wait_for(|open| !open).await;
     }
 
     pub(crate) fn subscribe_active(&self) -> watch::Receiver<usize> {
@@ -102,6 +114,7 @@ impl Drop for TurnAdmissionPause {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.paused = false;
         if !state.closed {
+            self.0.open_tx.send_replace(true);
             self.0.resumed_tx.send_replace(());
         }
     }

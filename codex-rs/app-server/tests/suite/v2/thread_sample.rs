@@ -1324,11 +1324,11 @@ async fn sample_does_not_hide_stream_errors_after_tool_calls() -> Result<()> {
 }
 
 enum SampleStop {
-    Timeout,
+    Shutdown,
     Cancel,
 }
 
-#[test_case(SampleStop::Timeout; "timeout")]
+#[test_case(SampleStop::Shutdown; "shutdown")]
 #[test_case(SampleStop::Cancel; "cancel")]
 #[tokio::test]
 async fn sample_wait_keeps_parent_responsive_and_reclaims_child(stop: SampleStop) -> Result<()> {
@@ -1372,8 +1372,13 @@ async fn sample_wait_keeps_parent_responsive_and_reclaims_child(stop: SampleStop
         }),
     )
     .await??;
-    let (expected_error, wait) = match stop {
-        SampleStop::Timeout => ("sample timed out", WAIT),
+    match stop {
+        SampleStop::Shutdown => {
+            // An uncancelled sample would hold shutdown for the 30-second connection drain.
+            let status = timeout(Duration::from_secs(20), client.shutdown_gracefully()).await??;
+            assert!(status.success());
+            return Ok(());
+        }
         SampleStop::Cancel => {
             let cancel_id = client
                 .send_raw_request(
@@ -1384,27 +1389,24 @@ async fn sample_wait_keeps_parent_responsive_and_reclaims_child(stop: SampleStop
             let response: ThreadSampleCancelResponse =
                 timeout(Duration::from_secs(10), client.read_response(cancel_id)).await??;
             assert_eq!(response, ThreadSampleCancelResponse {});
-            ("sample canceled", Duration::from_secs(10))
         }
-    };
+    }
     let error = timeout(
-        wait,
+        Duration::from_secs(10),
         client.read_stream_until_error_message(RequestId::Integer(sample_id)),
     )
     .await??;
-    assert_eq!(error.error.message, expected_error);
-    if matches!(stop, SampleStop::Cancel) {
-        for request_id in [json!(sample_id), json!("unknown")] {
-            let cancel_id = client
-                .send_raw_request(
-                    "thread/sample/cancel",
-                    Some(json!({"requestId": request_id})),
-                )
-                .await?;
-            let response: ThreadSampleCancelResponse =
-                timeout(Duration::from_secs(10), client.read_response(cancel_id)).await??;
-            assert_eq!(response, ThreadSampleCancelResponse {});
-        }
+    assert_eq!(error.error.message, "sample canceled");
+    for request_id in [json!(sample_id), json!("unknown")] {
+        let cancel_id = client
+            .send_raw_request(
+                "thread/sample/cancel",
+                Some(json!({"requestId": request_id})),
+            )
+            .await?;
+        let response: ThreadSampleCancelResponse =
+            timeout(Duration::from_secs(10), client.read_response(cancel_id)).await??;
+        assert_eq!(response, ThreadSampleCancelResponse {});
     }
     assert_eq!(mock.requests().len(), 1);
     timeout(WAIT, async {

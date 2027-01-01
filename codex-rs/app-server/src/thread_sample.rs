@@ -59,7 +59,8 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-const SAMPLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Allows for a slow first token in long threads. Clients that want a shorter limit cancel.
+const SAMPLE_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const THREAD_SNAPSHOT_NOTE: &str = concat!(
     "\nThis snapshot is a copy of the source thread’s history taken while its turn was still running. ",

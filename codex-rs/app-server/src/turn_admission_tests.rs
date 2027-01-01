@@ -43,8 +43,10 @@ async fn workspace_pause_waits_for_admitted_work_and_preserves_shutdown_drain() 
     assert!(admission.admit_turn_start().is_none());
     drop(in_flight);
     let pause = pending_pause.await.unwrap();
+    admission.stopped().await;
     drop(pause);
     resumed.changed().await.unwrap();
+    assert!(futures::poll!(Box::pin(admission.stopped())).is_pending());
     drop(admission.admit().unwrap());
 
     // A timed-out switch must reopen admission and wake work blocked by its pause.
