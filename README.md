@@ -83,16 +83,29 @@ retire a fork change, see [UPSTREAM_DIVERGENCES.md](UPSTREAM_DIVERGENCES.md).
 
 ## Install
 
-Releases containing `install.ps1` and `install.sh` support managed installation.
-Download the matching installer from
-[this fork's latest release](https://github.com/DOCaCola/codex/releases/latest).
-On Windows x64, run it from PowerShell:
+These commands install this fork's latest stable release.
+
+On Windows x64, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/DOCaCola/codex/releases/latest/download/install.ps1 | iex"
+```
+
+On macOS Apple Silicon, run:
+
+```sh
+curl -fsSL https://github.com/DOCaCola/codex/releases/latest/download/install.sh | sh
+```
+
+To review the installer first, download `install.ps1` or `install.sh` from
+[the latest release](https://github.com/DOCaCola/codex/releases/latest).
+Then run the downloaded file from PowerShell on Windows:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$HOME\Downloads\install.ps1"
 ```
 
-On macOS Apple Silicon, run it from Terminal:
+Or from Terminal on macOS:
 
 ```sh
 sh ~/Downloads/install.sh
@@ -178,7 +191,8 @@ runner with two Cargo jobs, no retained build cache, and no OpenAI signing crede
 or registry publishing. Both packages must pass native CLI and app-server startup
 checks and native installer tests before a tag creates a draft containing both
 archives, both installer scripts, and combined checksums. Publish a reviewed
-stable draft as a full GitHub release to make it available to `codex update`;
+stable draft as the latest GitHub release to make it available to the install
+commands and `codex update`;
 alpha tags create prereleases and are only installed by explicit version.
 The inherited
 OpenAI workflows have been removed from this branch; their source remains in the

@@ -156,4 +156,26 @@ jobs:
           gh release create "$RELEASE_TAG" release/* --verify-tag --draft \
             "${release_flags[@]}" \
             --title "$RELEASE_TAG" \
-            --notes "Windows x64 and macOS Apple Silicon fork builds, without publisher signing or notarization. Run install.ps1 (Windows) or install.sh (macOS) to install into the standard Codex directories; subsequent updates use codex update. Portable installation: extract the complete archive and run bin/codex.exe or bin/codex. Includes the pinned hpatch companion and redistribution notices. Voice components are not included."
+            --notes-file - <<'NOTES'
+          Windows x64 and macOS Apple Silicon fork builds, without publisher signing or notarization.
+
+          ## Install
+
+          These commands install the latest stable release into the standard Codex directories. Run `codex update` for later updates.
+
+          Windows x64:
+
+          ```powershell
+          powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/DOCaCola/codex/releases/latest/download/install.ps1 | iex"
+          ```
+
+          macOS Apple Silicon:
+
+          ```sh
+          curl -fsSL https://github.com/DOCaCola/codex/releases/latest/download/install.sh | sh
+          ```
+
+          For a portable installation, extract the complete archive and run `bin/codex.exe` or `bin/codex`.
+
+          Includes the pinned hpatch companion and redistribution notices. Voice components are not included.
+          NOTES
